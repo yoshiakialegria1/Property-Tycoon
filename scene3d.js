@@ -334,7 +334,7 @@ const tileXZ = i => { const [r, c] = tilePos(i); return [c - 4.5, r - 4.5]; };
 const OUTWARD = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0], corner: [0, 0] };
 
 const Board3D = {
-  ready: false, onTile: null, active: -1, az: 0, pol: 0.5, rad: 17.6,
+  ready: false, onTile: null, active: -1, az: 0, pol: 0.5, rad: 19,
 
   init(stage) {
     if (this.ready) return;
@@ -351,7 +351,7 @@ const Board3D = {
     this.top = new THREE.Mesh(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.8 }));
     this.top.position.y = TOP; this.top.receiveShadow = true; this.scene.add(this.top);
     // a second slab underneath gives the board a coloured "shadow" edge
-    this.scene.add(part(new THREE.BoxGeometry(10.9, 0.2, 10.9), stdMat(0xff5a36), 0, -0.25, 0));
+    this.scene.add(part(new THREE.BoxGeometry(10.9, 0.2, 10.9), stdMat(0xffb84d, { metalness: 0.35, roughness: 0.3 }), 0, -0.25, 0));
 
     this.sel = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.98).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2f5bff, transparent: true, opacity: 0.3 }));
     this.sel.position.y = TOP + 0.004; this.scene.add(this.sel);
@@ -407,7 +407,7 @@ const Board3D = {
     });
     if (this.dice) this.scene.remove(this.dice.group);
     this.dice = createDice(this.scene, [[-0.7, TOP + 0.36, 2.1], [0.7, TOP + 0.36, 2.1]], 0.72, skin, pips);
-    this.az = 0; this.pol = 0.5; this.rad = 17.6;
+    this.az = 0; this.pol = 0.5; this.rad = 19;
   },
 
   roll(vals, dur) { this.dice.roll(vals, dur); },

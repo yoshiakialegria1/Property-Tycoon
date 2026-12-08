@@ -32,7 +32,7 @@ function show(screen) {
 /* ---------------- setup state (saved in the browser) ---------------- */
 
 const DEFAULT_SETUP = {
-  theme: 'day', dice: 'ivory', pips: 'dots', cash: 1500, count: 3,
+  theme: 'night', dice: 'ivory', pips: 'dots', cash: 1500, count: 3,
   seats: DEFAULT_NAMES.map((name, i) => ({ name, bot: i > 0, pawn: PAWNS[i].id, color: COLORS[i] }))
 };
 let P = loadSetup();
@@ -262,12 +262,14 @@ function render() {
   Board3D.sync(G);
   $('#pot').textContent = money(G.pot);
 
+  const top = Math.max(1, ...G.players.map(worth));
   $('#players').innerHTML = G.players.map(q => `
     <div class="pl${q === p && !G.over ? ' current' : ''}${q.out ? ' out' : ''}" style="--c:${q.color}">
       <img class="pl-av" src="${q.thumb}" alt="">
       <div class="pl-main">
         <div class="pl-name">${esc(q.name)}${q.bot ? ' <span class="badge">CPU</span>' : ''}</div>
         <div class="pl-meta">${q.out ? 'Bankrupt' : `${ownedBy(q.id).length} deeds · worth ${money(worth(q))}${q.audit ? ' · in audit' : ''}${q.waivers ? ' · waiver ×' + q.waivers : ''}`}</div>
+        <div class="pl-bar"><i style="width:${q.out ? 0 : Math.round(worth(q) / top * 100)}%"></i></div>
         <div class="pl-dots">${ownedBy(q.id).map(i => `<i style="background:${TILES[i].group ? GROUPS[TILES[i].group].color : 'var(--ink)'}"${G.own[i].mort ? ' class="m"' : ''}></i>`).join('')}</div>
       </div>
       <div class="pl-cash">${q.out ? '—' : money(q.cash)}</div>
