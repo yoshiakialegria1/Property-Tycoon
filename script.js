@@ -1,7 +1,8 @@
 'use strict';
 
 /* ============================================================
-   Property Tycoon — lobby (profile / pawn / dice) + game engine
+   Property Tycoon — landing, piece setup and game engine.
+   3D rendering lives in scene3d.js.
    ============================================================ */
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -13,201 +14,118 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i 
 
 const QS = new URLSearchParams(location.search);
 const SPEED = QS.has('fast') ? 0.02 : 1;   // ?fast speeds animations up
-const AUTO = QS.has('auto');               // ?auto lets a bot play your seat
+const AUTO = QS.has('auto');               // ?auto lets bots play every seat
 let GEN = 0;                               // bumped when a game is abandoned
 const sleep = ms => { const g = GEN; return new Promise(r => setTimeout(() => { if (g === GEN) r(); }, ms * SPEED)); };
 
-/* ---------------- cosmetics ---------------- */
-
 const COLORS = ['#ff5a36', '#2f5bff', '#19c2a8', '#ffc928', '#ff8fc7', '#8b5cf6', '#7bd424', '#ff9f1c'];
+const DEFAULT_NAMES = ['Player One', 'Baroness Byte', 'Sir Loin', 'Madame Mortgage'];
 
-const PAWNS = [
-  { id: 'crown', name: 'The Crown', d: 'M4 19 3 7l5 4 4-7 4 7 5-4-1 12z' },
-  { id: 'rocket', name: 'The Rocket', d: 'M12 2c4 3 5 8 4 13H8C7 10 8 5 12 2zM8 15l-3 4 4-1zM16 15l3 4-4-1zM10.5 18h3L12 22z' },
-  { id: 'cat', name: 'The Alley Cat', d: 'M4 3l4 5h8l4-5v10a8 8 0 0 1-16 0z' },
-  { id: 'gem', name: 'The Gem', d: 'M6 4h12l4 6-10 11L2 10z' },
-  { id: 'bolt', name: 'The Bolt', d: 'M13 2 4 14h6l-1 8 9-12h-6z' },
-  { id: 'tower', name: 'The Tower', d: 'M7 22V8l5-5 5 5v14zM10 11h4M10 15h4' },
-  { id: 'balloon', name: 'The Balloon', d: 'M12 2a7 8 0 0 1 0 16 7 8 0 0 1 0-16zM10.5 18h3l1 2.5h-5z' },
-  { id: 'star', name: 'The Star', d: 'M12 2l3 7 7.5.6-5.7 5 1.8 7.4L12 18l-6.6 4 1.8-7.4-5.7-5L9 9z' },
-  { id: 'ghost', name: 'The Ghost', d: 'M5 21V10a7 7 0 0 1 14 0v11l-2.8-2-2.1 2-2.1-2-2.1 2-2.1-2z' },
-  { id: 'heart', name: 'The Heart', d: 'M12 21C5 15 2 11 2 7.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 10 1.5C22 11 19 15 12 21z' }
-];
-const pawnSVG = (id, color) => {
-  const p = PAWNS.find(x => x.id === id) || PAWNS[0];
-  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p.d}" fill="${color}" stroke="#17130f" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+/* ---------------- screens ---------------- */
+
+function show(screen) {
+  ['landing', 'setup', 'game'].forEach(id => $('#' + id).classList.toggle('hidden', id !== screen));
+  $('#quitBtn').classList.toggle('hidden', screen !== 'game');
+  window.scrollTo(0, 0);
+}
+
+/* ---------------- setup state (saved in the browser) ---------------- */
+
+const DEFAULT_SETUP = {
+  theme: 'day', dice: 'ivory', pips: 'dots', cash: 1500, count: 3,
+  seats: DEFAULT_NAMES.map((name, i) => ({ name, bot: i > 0, pawn: PAWNS[i].id, color: COLORS[i] }))
 };
-
-// avatar = [head, eyes, mouth]
-const AVATARS = [[0, 0, 0], [1, 1, 1], [2, 2, 2], [0, 3, 3], [1, 0, 2], [2, 1, 0], [0, 2, 1], [1, 3, 0]];
-function avatarSVG(i, color) {
-  const [h, e, m] = AVATARS[i % AVATARS.length];
-  const head = [
-    '<circle cx="32" cy="32" r="26"/>',
-    '<rect x="6" y="6" width="52" height="52" rx="15"/>',
-    '<path d="M32 4l25 14v28L32 60 7 46V18z"/>'
-  ][h];
-  const eyes = [
-    '<circle cx="23" cy="27" r="3.4"/><circle cx="41" cy="27" r="3.4"/>',
-    '<rect x="13" y="21" width="38" height="11" rx="4"/><rect x="29" y="23" width="6" height="3" fill="#fff"/>',
-    '<circle cx="23" cy="27" r="3.4"/><path d="M36 27h10" stroke="#17130f" stroke-width="3" stroke-linecap="round" fill="none"/>',
-    '<circle cx="23" cy="27" r="6.5" fill="#fff" stroke="#17130f" stroke-width="2"/><circle cx="41" cy="27" r="6.5" fill="#fff" stroke="#17130f" stroke-width="2"/><circle cx="24" cy="28" r="2.6"/><circle cx="42" cy="28" r="2.6"/>'
-  ][e];
-  const mouth = [
-    '<path d="M22 40q10 9 20 0" fill="none" stroke="#17130f" stroke-width="3" stroke-linecap="round"/>',
-    '<path d="M24 43h16" fill="none" stroke="#17130f" stroke-width="3" stroke-linecap="round"/>',
-    '<path d="M21 39h22a11 11 0 0 1-22 0z" fill="#fff" stroke="#17130f" stroke-width="2.5" stroke-linejoin="round"/>',
-    '<circle cx="32" cy="43" r="4.5"/>'
-  ][m];
-  return `<svg viewBox="0 0 64 64" aria-hidden="true"><g fill="${color}" stroke="#17130f" stroke-width="3" stroke-linejoin="round">${head}</g><g fill="#17130f">${eyes}${mouth}</g></svg>`;
-}
-
-const SKINS = [
-  { id: 'ivory', name: 'Ivory' }, { id: 'ink', name: 'Ink' }, { id: 'neon', name: 'Neon' },
-  { id: 'bubblegum', name: 'Bubblegum' }, { id: 'gold', name: 'Gold bar' }, { id: 'glass', name: 'Sea glass' }
-];
-const TITLES = ['Rookie Landlord', 'Deed Collector', 'Rent Whisperer', 'Mortgage Magician', 'Corner-Lot Royalty', 'Skyline Baron', 'Brick Billionaire'];
-const RIVAL_NAMES = ['Baroness Byte', 'Sir Loin', 'Madame Mortgage'];
-
-/* ---------------- dice ---------------- */
-
-const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-const ROT = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };
-function makeDie() {
-  const w = document.createElement('div');
-  w.className = 'die-wrap';
-  w.innerHTML = '<div class="die">' + [1, 2, 3, 4, 5, 6].map(n =>
-    `<div class="face f${n}"><span class="pips">${Array.from({ length: 9 }, (_, i) => `<i${PIPS[n].includes(i) ? ' class="on"' : ''}></i>`).join('')}</span><span class="num">${n}</span></div>`
-  ).join('') + '</div>';
-  w._k = 0;
-  setDie(w, 1, false);
-  return w;
-}
-function setDie(w, v, spin) {
-  if (spin) w._k += 2;
-  const [x, y] = ROT[v];
-  w.firstChild.style.transform = `rotateX(${x + 360 * w._k}deg) rotateY(${y - 360 * w._k}deg)`;
-}
-
-/* ---------------- lobby state ---------------- */
-
-const DEFAULT_PROFILE = {
-  name: 'Player One', title: 0, avatar: 0, color: COLORS[0], pawn: 'crown', dice: 'ivory', pips: 'dots', theme: 'day',
-  rivals: 2, cash: 1500,
-  rivalCfg: RIVAL_NAMES.map(n => ({ name: n, bot: true, pawn: null }))
-};
-let P = loadProfile();
-function loadProfile() {
+let P = loadSetup();
+function loadSetup() {
   try {
-    const s = JSON.parse(localStorage.getItem('pt-profile') || 'null');
-    if (s && typeof s === 'object') {
-      const p = Object.assign({}, DEFAULT_PROFILE, s);
-      if (!Array.isArray(p.rivalCfg) || p.rivalCfg.length !== 3) p.rivalCfg = DEFAULT_PROFILE.rivalCfg;
-      return p;
-    }
+    const s = JSON.parse(localStorage.getItem('pt-setup-v2') || 'null');
+    if (s && Array.isArray(s.seats) && s.seats.length === 4) return Object.assign({}, DEFAULT_SETUP, s);
   } catch (e) { /* ignore broken storage */ }
-  return JSON.parse(JSON.stringify(DEFAULT_PROFILE));
+  return JSON.parse(JSON.stringify(DEFAULT_SETUP));
 }
-function saveProfile() { try { localStorage.setItem('pt-profile', JSON.stringify(P)); } catch (e) { /* private mode */ } }
+function saveSetup() { try { localStorage.setItem('pt-setup-v2', JSON.stringify(P)); } catch (e) { /* private mode */ } }
+const seats = () => P.seats.slice(0, P.count);
 
-const lobbyDice = [makeDie(), makeDie()];
-
-// rivals get the first colours / pawns the player isn't using
-function rivalLook() {
-  const colors = COLORS.filter(c => c !== P.color);
-  const used = new Set([P.pawn]);
-  return P.rivalCfg.map((r, i) => {
-    let pawn = r.pawn && !used.has(r.pawn) ? r.pawn : PAWNS.find(p => !used.has(p.id)).id;
-    used.add(pawn);
-    r.pawn = pawn;
-    return { color: colors[i], pawn };
+// every seat at the table needs its own piece and colour
+function fixClashes() {
+  const pawns = new Set(), colors = new Set();
+  seats().forEach(s => {
+    if (!PAWNS.some(p => p.id === s.pawn) || pawns.has(s.pawn)) s.pawn = PAWNS.find(p => !pawns.has(p.id)).id;
+    if (!COLORS.includes(s.color) || colors.has(s.color)) s.color = COLORS.find(c => !colors.has(c));
+    pawns.add(s.pawn); colors.add(s.color);
   });
 }
 
-function renderLobby() {
+let setupDice = null;
+function renderSetup() {
+  fixClashes();
   document.body.dataset.theme = P.theme;
-  document.body.dataset.dice = P.dice;
-  document.body.dataset.pips = P.pips;
   $('#themeBtn').textContent = P.theme === 'day' ? 'Night shift' : 'Day shift';
-
-  $('#avatarPick').innerHTML = AVATARS.map((_, i) =>
-    `<button type="button" class="pick${i === P.avatar ? ' on' : ''}" data-avatar="${i}" aria-label="Face ${i + 1}">${avatarSVG(i, P.color)}</button>`).join('');
-  $('#colorPick').innerHTML = COLORS.map(c =>
-    `<button type="button" class="pick swatch${c === P.color ? ' on' : ''}" data-color="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('');
-  $('#pawnPick').innerHTML = PAWNS.map(p =>
-    `<button type="button" class="pick${p.id === P.pawn ? ' on' : ''}" data-pawn="${p.id}" title="${p.name}">${pawnSVG(p.id, P.color)}</button>`).join('');
-  $('#skinPick').innerHTML = SKINS.map(s =>
-    `<button type="button" class="pick skin skin-${s.id}${s.id === P.dice ? ' on' : ''}" data-skin="${s.id}"><i></i>${s.name}</button>`).join('');
-  $$('#pipPick button').forEach(b => b.classList.toggle('on', b.dataset.pips === P.pips));
-  $$('#rivalCount button').forEach(b => b.classList.toggle('on', +b.dataset.n === P.rivals));
+  $$('#countPick button').forEach(b => b.classList.toggle('on', +b.dataset.count === P.count));
   $$('#cashPick button').forEach(b => b.classList.toggle('on', +b.dataset.cash === P.cash));
+  $$('#pipPick button').forEach(b => b.classList.toggle('on', b.dataset.pips === P.pips));
 
-  $('#pawnBig').innerHTML = pawnSVG(P.pawn, P.color);
-  $('#pawnName').textContent = PAWNS.find(p => p.id === P.pawn).name;
-
-  const look = rivalLook();
-  $('#rivalList').innerHTML = P.rivalCfg.slice(0, P.rivals).map((r, i) => `
-    <div class="rival">
-      <button type="button" class="rival-pawn" data-rpawn="${i}" title="Swap pawn">${pawnSVG(look[i].pawn, look[i].color)}</button>
-      <input type="text" maxlength="16" value="${esc(r.name)}" data-rname="${i}" aria-label="Rival ${i + 1} name">
-      <div class="seg seg-small">
-        <button type="button" class="${r.bot ? 'on' : ''}" data-rbot="${i}" data-v="1">CPU</button>
-        <button type="button" class="${r.bot ? '' : 'on'}" data-rbot="${i}" data-v="0">Human</button>
+  const usedColors = seats().map(s => s.color);
+  $('#seatGrid').innerHTML = seats().map((s, i) => `
+    <article class="seat" style="--c:${s.color}">
+      <header><span class="seat-no">P${i + 1}</span>
+        ${i === 0 ? '<span class="seat-you">You</span>' : `<div class="seg seg-small">
+          <button type="button" class="${s.bot ? 'on' : ''}" data-bot="1" data-seat="${i}">CPU</button>
+          <button type="button" class="${s.bot ? '' : 'on'}" data-bot="0" data-seat="${i}">Human</button></div>`}
+      </header>
+      <div class="turntable">
+        <button type="button" class="arrow" data-dir="-1" data-seat="${i}" aria-label="Previous piece">←</button>
+        <canvas class="pv" data-pv="${i}"></canvas>
+        <button type="button" class="arrow" data-dir="1" data-seat="${i}" aria-label="Next piece">→</button>
       </div>
-    </div>`).join('');
-  renderLicense();
+      <p class="piece-name">${PAWNS.find(p => p.id === s.pawn).name}</p>
+      <input type="text" maxlength="16" value="${esc(s.name)}" data-name="${i}" aria-label="Player ${i + 1} name" placeholder="Name">
+      <div class="swatches">${COLORS.map(c => `<button type="button" class="swatch${c === s.color ? ' on' : ''}" style="background:${c}" data-color="${c}" data-seat="${i}"${c !== s.color && usedColors.includes(c) ? ' disabled' : ''} aria-label="Colour"></button>`).join('')}</div>
+    </article>`).join('');
+  $$('#seatGrid canvas').forEach(c => setPawnPreview(c, P.seats[+c.dataset.pv].pawn, P.seats[+c.dataset.pv].color));
+
+  setupDice = setDicePreview($('#dicePreview'), P.dice, P.pips);
+  $('#diceName').textContent = SKINS.find(s => s.id === P.dice).name;
 }
 
-function renderLicense() {
-  const name = P.name.trim() || 'Player One';
-  let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 9000;
-  $('#licNo').textContent = '№ ' + String(h + 1000);
-  $('#licName').textContent = name;
-  $('#licTitle').textContent = TITLES[P.title];
-  $('#licAvatar').innerHTML = avatarSVG(P.avatar, P.color);
-  $('#licPawn').innerHTML = pawnSVG(P.pawn, P.color);
-  $('#licPawnName').textContent = PAWNS.find(p => p.id === P.pawn).name;
-  $('#licDiceName').textContent = SKINS.find(s => s.id === P.dice).name + ' dice';
-  $('#license').style.setProperty('--me', P.color);
-}
-
-function initLobby() {
-  $('#pTitle').innerHTML = TITLES.map((t, i) => `<option value="${i}">${t}</option>`).join('');
-  $('#pTitle').value = P.title;
-  $('#pName').value = P.name;
-  $('#lobbyDice').append(...lobbyDice);
-  setDie(lobbyDice[0], 5, false); setDie(lobbyDice[1], 3, false);
-
-  $('#pName').addEventListener('input', e => { P.name = e.target.value; saveProfile(); renderLicense(); });
-  $('#pTitle').addEventListener('change', e => { P.title = +e.target.value; saveProfile(); renderLicense(); });
-  $('#testRoll').addEventListener('click', () => lobbyDice.forEach(d => setDie(d, 1 + rnd(6), true)));
-  $('#startBtn').addEventListener('click', startGame);
-
-  $('#lobby').addEventListener('click', e => {
+function initSetup() {
+  $('#setup').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    const d = b.dataset;
-    if (d.avatar !== undefined) P.avatar = +d.avatar;
-    else if (d.color) P.color = d.color;
-    else if (d.pawn) P.pawn = d.pawn;
-    else if (d.skin) P.dice = d.skin;
-    else if (d.pips) P.pips = d.pips;
-    else if (d.n) P.rivals = +d.n;
+    const d = b.dataset, s = d.seat !== undefined ? P.seats[+d.seat] : null;
+    if (d.count) P.count = +d.count;
     else if (d.cash) P.cash = +d.cash;
-    else if (d.rbot !== undefined) P.rivalCfg[+d.rbot].bot = d.v === '1';
-    else if (d.rpawn !== undefined) {
-      const taken = new Set([P.pawn, ...P.rivalCfg.slice(0, P.rivals).map(r => r.pawn)]);
-      const r = P.rivalCfg[+d.rpawn];
-      let k = PAWNS.findIndex(p => p.id === r.pawn);
-      do { k = (k + 1) % PAWNS.length; } while (taken.has(PAWNS[k].id));
-      r.pawn = PAWNS[k].id;
-    } else return;
-    saveProfile(); renderLobby();
+    else if (d.pips) P.pips = d.pips;
+    else if (d.bot !== undefined) s.bot = d.bot === '1';
+    else if (d.color) s.color = d.color;
+    else if (d.dir && s) {                       // cycle to the next piece nobody else holds
+      const taken = new Set(seats().filter(o => o !== s).map(o => o.pawn));
+      let k = PAWNS.findIndex(p => p.id === s.pawn);
+      do { k = (k + +d.dir + PAWNS.length) % PAWNS.length; } while (taken.has(PAWNS[k].id));
+      s.pawn = PAWNS[k].id;
+    } else if (d.skin) {
+      const k = SKINS.findIndex(x => x.id === P.dice);
+      P.dice = SKINS[(k + +d.skin + SKINS.length) % SKINS.length].id;
+    } else if (b.id === 'testRoll') { setupDice.roll([1 + rnd(6), 1 + rnd(6)], 1); return; }
+    else if (b.id === 'backBtn') return show('landing');
+    else if (b.id === 'okBtn') return startGame();
+    else return;
+    saveSetup(); renderSetup();
   });
-  $('#lobby').addEventListener('input', e => {
-    const i = e.target.dataset.rname;
-    if (i !== undefined) { P.rivalCfg[+i].name = e.target.value; saveProfile(); }
+  $('#setup').addEventListener('input', e => {
+    const i = e.target.dataset.name;
+    if (i !== undefined) { P.seats[+i].name = e.target.value; saveSetup(); }
   });
-  renderLobby();
+}
+
+function initLanding() {
+  document.body.dataset.theme = P.theme;
+  $('#themeBtn').textContent = P.theme === 'day' ? 'Night shift' : 'Day shift';
+  $$('[data-start]').forEach(b => b.addEventListener('click', () => { show('setup'); renderSetup(); }));
+  // the hero shows the pieces one after another
+  let k = 0;
+  const hero = $('#heroPiece');
+  const next = () => { if (hero.offsetParent !== null || !hero._pv) setPawnPreview(hero, PAWNS[k % PAWNS.length].id, COLORS[k % COLORS.length]); k++; };
+  next(); setInterval(next, 2200);
 }
 
 /* ---------------- board data ---------------- */
@@ -308,113 +226,56 @@ function toast(msg) {
 }
 
 function startGame() {
-  const look = rivalLook();
-  const players = [{ name: P.name.trim() || 'Player One', bot: AUTO, color: P.color, pawn: P.pawn, avatar: P.avatar }];
-  P.rivalCfg.slice(0, P.rivals).forEach((r, i) => players.push({
-    name: r.name.trim() || RIVAL_NAMES[i], bot: r.bot, color: look[i].color, pawn: look[i].pawn, avatar: (P.avatar + i + 1) % AVATARS.length
-  }));
+  fixClashes();
   GEN++;
   G = {
-    players: players.map((p, id) => Object.assign(p, { id, cash: P.cash, pos: 0, audit: 0, waivers: 0, out: false })),
+    players: seats().map((s, id) => ({
+      id, name: s.name.trim() || DEFAULT_NAMES[id], bot: AUTO || s.bot, color: s.color, pawn: s.pawn,
+      thumb: pawnThumb(s.pawn, s.color), cash: P.cash, pos: 0, audit: 0, waivers: 0, out: false
+    })),
     own: TILES.map(() => ({ owner: null, level: 0, mort: false })),
     turn: 0, phase: 'roll', doubles: 0, pot: 0, dice: [1, 1], log: [], sel: 0,
     prompt: null, busy: false, over: false,
     decks: { fortune: [], headline: [] }
   };
-  $('#lobby').classList.add('hidden');
-  $('#game').classList.remove('hidden');
-  $('#quitBtn').classList.remove('hidden');
-  buildBoard();
+  show('game');
+  Board3D.init($('#stage'));
+  Board3D.onTile = i => { if (G) { G.sel = i; render(); } };
+  Board3D.build(G.players, P.dice, P.pips);
+  Board3D.resize();
+  $('#cardPop').classList.add('hidden');
   log('The table is set. Everyone starts with <b>' + money(P.cash) + '</b>.');
-  window.scrollTo(0, 0);
   startTurn();
 }
 
 function toLobby() {
   GEN++; G = null;
   closeModal();
-  $('#game').classList.add('hidden');
-  $('#lobby').classList.remove('hidden');
-  $('#quitBtn').classList.add('hidden');
-  renderLobby();
+  show('landing');
 }
 
-/* ---------------- board rendering ---------------- */
-
-const gameDice = [makeDie(), makeDie()];
-
-function buildBoard() {
-  const board = $('#board');
-  $$('.tile', board).forEach(t => t.remove());
-  TILES.forEach((t, i) => {
-    const [r, c] = tilePos(i);
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = `tile t-${t.type} side-${tileSide(i)}`;
-    b.dataset.i = i;
-    b.style.gridRow = r + 1; b.style.gridColumn = c + 1;
-    if (t.group) b.style.setProperty('--g', GROUPS[t.group].color);
-    const glyph = { start: 'GO →', card: t.deck === 'fortune' ? '?' : '!', transit: 'M', utility: t.name === 'Volt Co.' ? 'PWR' : 'H₂O', tax: '%', audit: 'AUDIT', garden: 'REST', summons: 'GO TO AUDIT' }[t.type];
-    b.innerHTML = (t.group ? '<span class="band"></span>' : '') +
-      (glyph ? `<span class="glyph">${glyph}</span>` : '') +
-      `<span class="t-name">${t.name}</span>` +
-      (t.price ? `<span class="t-sub">$${t.price}</span>` : t.amount ? `<span class="t-sub">pay $${t.amount}</span>` : t.type === 'start' ? `<span class="t-sub">+$${SALARY}</span>` : '') +
-      '<span class="t-own"></span>';
-    board.insertBefore(b, board.firstChild);
-  });
-  $('#diceTray').replaceChildren(...gameDice);
-  $('#pawnLayer').innerHTML = G.players.map(p => `<div class="pawn" data-p="${p.id}" title="${esc(p.name)}">${pawnSVG(p.pawn, p.color)}</div>`).join('');
-  $('#cardPop').classList.add('hidden');
-  render();
-}
-
-function placePawns() {
-  const groups = {};
-  G.players.forEach(p => { if (!p.out) (groups[p.pos] = groups[p.pos] || []).push(p); });
-  const OFF = { 1: [[0, 0]], 2: [[-1, 0], [1, 0]], 3: [[-1, -1], [1, -1], [0, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]] };
-  G.players.forEach(p => {
-    const el = $(`.pawn[data-p="${p.id}"]`);
-    if (p.out) { el.classList.add('gone'); return; }
-    const [r, c] = tilePos(p.pos);
-    const g = groups[p.pos], o = OFF[g.length][g.indexOf(p)];
-    el.style.left = (c + 0.5) * 10 + o[0] * 2.1 + '%';
-    el.style.top = (r + 0.5) * 10 + o[1] * 2.1 + '%';
-    el.classList.toggle('active', p === cur() && !G.over);
-  });
-}
+/* ---------------- rendering ---------------- */
 
 function render() {
   if (!G) return;
   const p = cur();
-  // tiles
-  $$('#board .tile').forEach(el => {
-    const i = +el.dataset.i, o = G.own[i];
-    el.classList.toggle('owned', o.owner !== null);
-    el.classList.toggle('mort', o.mort);
-    el.classList.toggle('sel', G.sel === i);
-    if (o.owner !== null) el.style.setProperty('--own', byId(o.owner).color);
-    $('.t-own', el).textContent = o.owner === null ? '' : o.mort ? 'M' : o.level === 5 ? '★' : '▮'.repeat(o.level);
-  });
-  placePawns();
+  Board3D.sync(G);
   $('#pot').textContent = money(G.pot);
 
-  // players
   $('#players').innerHTML = G.players.map(q => `
     <div class="pl${q === p && !G.over ? ' current' : ''}${q.out ? ' out' : ''}" style="--c:${q.color}">
-      <span class="pl-av">${avatarSVG(q.avatar, q.color)}</span>
+      <img class="pl-av" src="${q.thumb}" alt="">
       <div class="pl-main">
-        <div class="pl-name">${esc(q.name)} <span class="pl-pawn">${pawnSVG(q.pawn, q.color)}</span>${q.bot ? '<span class="badge">CPU</span>' : ''}</div>
+        <div class="pl-name">${esc(q.name)}${q.bot ? ' <span class="badge">CPU</span>' : ''}</div>
         <div class="pl-meta">${q.out ? 'Bankrupt' : `${ownedBy(q.id).length} deeds · worth ${money(worth(q))}${q.audit ? ' · in audit' : ''}${q.waivers ? ' · waiver ×' + q.waivers : ''}`}</div>
         <div class="pl-dots">${ownedBy(q.id).map(i => `<i style="background:${TILES[i].group ? GROUPS[TILES[i].group].color : 'var(--ink)'}"${G.own[i].mort ? ' class="m"' : ''}></i>`).join('')}</div>
       </div>
       <div class="pl-cash">${q.out ? '—' : money(q.cash)}</div>
     </div>`).join('');
 
-  // main button + message
   const btn = $('#mainBtn');
-  const mine = !p.bot && !G.over && !G.busy && !G.prompt;
   btn.textContent = G.over ? 'Game over' : G.phase === 'end' ? 'End turn' : G.doubles && G.phase === 'roll' ? 'Roll again' : 'Roll';
-  btn.disabled = !mine;
+  btn.disabled = p.bot || G.over || G.busy || !!G.prompt;
   $('#centerMsg').innerHTML = G.over ? '' : `${tag(p)}${p.bot ? ' is playing…' : G.phase === 'end' ? ', wrap up your turn.' : ', your roll.'}`;
 
   renderActions();
@@ -551,7 +412,7 @@ function bankrupt(p, to) {
 function endGame(w) {
   G.over = true; G.prompt = null;
   log(`🏆 ${tag(w)} owns the skyline!`);
-  openModal(`<div class="win"><div class="win-av">${avatarSVG(w.avatar, w.color)}</div>
+  openModal(`<div class="win"><img class="win-av" src="${w.thumb}" alt="">
     <h2>${esc(w.name)} wins!</h2><p>Final worth ${money(worth(w))} with ${ownedBy(w.id).length} deeds.</p>
     <div class="btn-row"><button class="btn btn-go" data-act="rematch">Rematch</button><button class="btn" data-act="lobby">Back to lobby</button></div></div>`);
 }
@@ -561,7 +422,7 @@ function endGame(w) {
 async function step(p, dir) {
   p.pos = (p.pos + dir + N) % N;
   if (p.pos === 0 && dir > 0) { p.cash += SALARY; log(`${tag(p)} reaches Payday Plaza: <b>+${money(SALARY)}</b>.`); }
-  placePawns();
+  Board3D.sync(G);
   await sleep(170);
 }
 async function moveBy(p, n) { for (let k = 0; k < n; k++) await step(p, 1); }
@@ -627,10 +488,8 @@ async function startTurn() {
 async function rollDice() {
   const a = 1 + rnd(6), b = 1 + rnd(6);
   G.dice = [a, b];
-  setDie(gameDice[0], a, true); setDie(gameDice[1], b, true);
-  $('#diceTray').classList.add('rolling');
-  await sleep(1000);
-  $('#diceTray').classList.remove('rolling');
+  Board3D.roll([a, b], 1 * SPEED);
+  await sleep(1100);
   return [a, b];
 }
 
@@ -713,7 +572,22 @@ function botRaise(p, amount) {
     mortgage(m, p);
   }
 }
+// A CPU one deed short of a district buys it from another CPU at double price,
+// so CPU-heavy games still build up and finish.
+function botDeal(p) {
+  for (const g of Object.keys(GROUPS)) {
+    const missing = groupTiles(g).filter(i => G.own[i].owner !== p.id);
+    if (missing.length !== 1) continue;
+    const i = missing[0], o = G.own[i], price = TILES[i].price * 2;
+    if (o.owner === null || !byId(o.owner).bot || p.cash < price + 300) continue;
+    const seller = byId(o.owner);
+    p.cash -= price; seller.cash += price; o.owner = p.id;
+    log(`🤝 ${tag(p)} buys <b>${TILES[i].name}</b> from ${tag(seller)} for ${money(price)}.`);
+    return;
+  }
+}
 function botManage(p) {
+  botDeal(p);
   ownedBy(p.id).filter(i => G.own[i].mort).forEach(i => { if (p.cash > redeemCost(i) + 300) redeem(i, p); });
   for (let guard = 0; guard < 40; guard++) {
     const opts = ownedBy(p.id).filter(i => canBuild(i, p) && p.cash >= buildCost(i) + 250).sort((a, b) => TILES[b].price - TILES[a].price);
@@ -804,8 +678,6 @@ const RULES = `<h2>How to play</h2>
 </ul>`;
 
 document.addEventListener('click', e => {
-  const tile = e.target.closest('.tile');
-  if (tile && G) { G.sel = +tile.dataset.i; render(); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, p = G && cur(), i = G && G.sel;
   if (act === 'lobby') return toLobby();
@@ -833,7 +705,7 @@ $('#mainBtn').addEventListener('click', () => {
 $('#rulesBtn').addEventListener('click', () => openModal(RULES));
 $('#modalClose').addEventListener('click', closeModal);
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
-$('#themeBtn').addEventListener('click', () => { P.theme = P.theme === 'day' ? 'night' : 'day'; saveProfile(); document.body.dataset.theme = P.theme; $('#themeBtn').textContent = P.theme === 'day' ? 'Night shift' : 'Day shift'; });
+$('#themeBtn').addEventListener('click', () => { P.theme = P.theme === 'day' ? 'night' : 'day'; saveSetup(); document.body.dataset.theme = P.theme; $('#themeBtn').textContent = P.theme === 'day' ? 'Night shift' : 'Day shift'; });
 $('#quitBtn').addEventListener('click', () => {
   openModal('<h2>Leave the table?</h2><p>The current game will be lost.</p><div class="btn-row"><button class="btn btn-danger" data-act="lobby">Leave</button></div>');
 });
@@ -842,4 +714,5 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space' && G && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); $('#mainBtn').click(); }
 });
 
-initLobby();
+initLanding();
+initSetup();

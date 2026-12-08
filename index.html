@@ -6,7 +6,7 @@
 <title>Property Tycoon</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-theme="day" data-dice="ivory" data-pips="dots">
+<body data-theme="day">
 
 <header class="topbar">
   <div class="brand">
@@ -23,109 +23,101 @@
   </nav>
 </header>
 
-<!-- ============ LANDING / LOBBY ============ -->
-<main id="lobby">
+<!-- ============ 1. LANDING: information only ============ -->
+<main id="landing">
   <section class="hero">
     <div class="hero-copy">
-      <p class="kicker">A city-building board game for 2–4 players</p>
+      <p class="kicker">A 3D city-building board game for 2–4 players</p>
       <h1>Own the <span class="hl">block.</span><br>Then the <span class="hl hl2">skyline.</span></h1>
-      <p class="lede">Buy lots, stack floors into towers, ride the Metro and squeeze rent out of your rivals. Set up your tycoon below, pick a pawn, choose your dice and take a seat at the table.</p>
-      <a class="btn btn-ink" href="#studio">Customize your tycoon ↓</a>
+      <p class="lede">Buy lots, stack floors into towers, ride the Metro and squeeze rent out of your rivals — on a board you can spin, tilt and zoom.</p>
+      <button class="btn btn-go btn-start" type="button" data-start>Start <span>→</span></button>
     </div>
-
-    <div class="license" id="license" aria-label="Your tycoon license preview">
-      <div class="lic-head"><span>TYCOON LICENSE</span><span id="licNo">№ 0000</span></div>
-      <div class="lic-body">
-        <div class="lic-avatar" id="licAvatar"></div>
-        <div class="lic-info">
-          <h3 id="licName">Player</h3>
-          <p id="licTitle">Rookie Landlord</p>
-          <div class="lic-kit">
-            <span class="lic-pawn" id="licPawn"></span>
-            <span class="lic-tag" id="licPawnName"></span>
-            <span class="lic-tag" id="licDiceName"></span>
-          </div>
-        </div>
-      </div>
-      <div class="lic-foot"><span class="barcode"></span><span>VALID IN ALL DISTRICTS</span></div>
+    <div class="hero-piece">
+      <canvas id="heroPiece" class="pv"></canvas>
+      <span class="hero-tag">10 pieces · 6 dice sets</span>
     </div>
   </section>
 
-  <section class="studio" id="studio">
-    <article class="card card-profile">
-      <header><span class="step">1</span><h2>Profile</h2></header>
-      <label for="pName">Tycoon name</label>
-      <input id="pName" type="text" maxlength="16" autocomplete="off" placeholder="Your name">
-      <label for="pTitle">Title</label>
-      <select id="pTitle"></select>
-      <label>Face</label>
-      <div class="picker avatars" id="avatarPick"></div>
-      <label>Signature colour</label>
-      <div class="picker swatches" id="colorPick"></div>
-    </article>
+  <section class="facts">
+    <div><b>36</b><span>tiles</span></div>
+    <div><b>7</b><span>districts</span></div>
+    <div><b>4</b><span>Metro lines</span></div>
+    <div><b>2–4</b><span>players</span></div>
+    <div><b>CPU</b><span>or pass-and-play</span></div>
+  </section>
 
-    <article class="card card-pawn">
-      <header><span class="step">2</span><h2>Pawn</h2></header>
-      <div class="pawn-stage"><div class="pawn-big" id="pawnBig"></div><div class="pawn-shadow"></div></div>
-      <p class="pawn-name" id="pawnName"></p>
-      <div class="picker pawns" id="pawnPick"></div>
-    </article>
+  <section class="info-grid">
+    <article class="card"><span class="step">1</span><h2>Buy the block</h2><p>Roll, move, and snap up any unowned lot, Metro line or utility you land on. Rivals who stop there pay you rent.</p></article>
+    <article class="card"><span class="step s2">2</span><h2>Stack the floors</h2><p>Own a whole colour district and its rent doubles. Then add floors — four of them, topped by a Tower — and watch the rent climb.</p></article>
+    <article class="card"><span class="step s3">3</span><h2>Ride and power</h2><p>Metro lines pay more for every line you own. The two utilities charge by the dice roll.</p></article>
+    <article class="card"><span class="step s4">4</span><h2>Fortune and Headlines</h2><p>Card tiles hand out windfalls, bills and surprise trips. Taxes pile up in the Garden fund — land on the Rooftop Garden to take it all.</p></article>
+    <article class="card"><span class="step s5">5</span><h2>Dodge the audit</h2><p>A Summons, or three doubles in a row, sends you to the Audit Office. Throw doubles, pay the fee or play a waiver to get out.</p></article>
+    <article class="card"><span class="step s6">6</span><h2>Deal or go under</h2><p>Trade deeds and cash with rivals, mortgage when money is tight, and outlast everyone. Last tycoon standing wins.</p></article>
+  </section>
 
-    <article class="card card-dice">
-      <header><span class="step">3</span><h2>Dice</h2></header>
-      <div class="dice-stage" id="lobbyDice"></div>
-      <button class="btn btn-small" id="testRoll" type="button">Test roll</button>
-      <label>Finish</label>
-      <div class="picker skins" id="skinPick"></div>
-      <label>Faces</label>
-      <div class="seg" id="pipPick">
-        <button type="button" data-pips="dots">Dots</button>
-        <button type="button" data-pips="nums">Numbers</button>
-      </div>
-    </article>
-
-    <article class="card card-table">
-      <header><span class="step">4</span><h2>Table</h2></header>
-      <div class="table-row">
-        <div>
-          <label>Rivals</label>
-          <div class="seg" id="rivalCount">
-            <button type="button" data-n="1">1</button>
-            <button type="button" data-n="2">2</button>
-            <button type="button" data-n="3">3</button>
-          </div>
-        </div>
-        <div>
-          <label>Starting cash</label>
-          <div class="seg" id="cashPick">
-            <button type="button" data-cash="1000">$1000</button>
-            <button type="button" data-cash="1500">$1500</button>
-            <button type="button" data-cash="2000">$2000</button>
-          </div>
-        </div>
-      </div>
-      <div id="rivalList" class="rival-list"></div>
-      <p class="hint">Tap a rival's pawn to swap it. Switch a rival to “Human” for pass-and-play.</p>
-      <button class="btn btn-go" id="startBtn" type="button">Take a seat <span>→</span></button>
-    </article>
+  <section class="cta">
+    <h2>Ready to take a seat?</h2>
+    <p>Next you'll pick a 3D piece and a name for every player, then choose your dice.</p>
+    <button class="btn btn-go btn-start" type="button" data-start>Start <span>→</span></button>
   </section>
 </main>
 
-<!-- ============ GAME ============ -->
+<!-- ============ 2. SETUP: pieces, names, dice ============ -->
+<main id="setup" class="hidden">
+  <div class="setup-head">
+    <div>
+      <p class="kicker">Step 2 of 2</p>
+      <h1>Pick your pieces</h1>
+    </div>
+    <div class="setup-opts">
+      <div><label>Players</label>
+        <div class="seg" id="countPick">
+          <button type="button" data-count="2">2</button><button type="button" data-count="3">3</button><button type="button" data-count="4">4</button>
+        </div></div>
+      <div><label>Starting cash</label>
+        <div class="seg" id="cashPick">
+          <button type="button" data-cash="1000">$1000</button><button type="button" data-cash="1500">$1500</button><button type="button" data-cash="2000">$2000</button>
+        </div></div>
+    </div>
+  </div>
+
+  <div class="seat-grid" id="seatGrid"></div>
+
+  <section class="dice-bar card">
+    <div class="turntable dice-table">
+      <button type="button" class="arrow" data-skin="-1" aria-label="Previous dice">←</button>
+      <canvas id="dicePreview" class="pv"></canvas>
+      <button type="button" class="arrow" data-skin="1" aria-label="Next dice">→</button>
+    </div>
+    <div class="dice-opts">
+      <label>Table dice</label>
+      <p class="piece-name" id="diceName">Ivory</p>
+      <div class="seg" id="pipPick">
+        <button type="button" data-pips="dots">Dots</button><button type="button" data-pips="nums">Numbers</button>
+      </div>
+      <button class="btn btn-small" id="testRoll" type="button">Test roll</button>
+    </div>
+  </section>
+
+  <div class="setup-foot">
+    <button class="btn" id="backBtn" type="button">← Back</button>
+    <button class="btn btn-go btn-start" id="okBtn" type="button">OK — start the game <span>→</span></button>
+  </div>
+</main>
+
+<!-- ============ 3. GAME ============ -->
 <main id="game" class="hidden">
   <div class="game-grid">
-    <div class="board-col">
-      <div class="board" id="board">
-        <div class="center">
-          <div class="center-logo">PROPERTY<b>TYCOON</b></div>
-          <div class="pot">Garden fund <b id="pot">$0</b></div>
-          <div class="dice-tray" id="diceTray"></div>
-          <button class="btn btn-go" id="mainBtn" type="button">Roll</button>
-          <p class="center-msg" id="centerMsg"></p>
-          <div class="card-pop hidden" id="cardPop"></div>
-        </div>
-        <div class="pawn-layer" id="pawnLayer"></div>
+    <div class="stage" id="stage">
+      <div class="hud hud-top">
+        <span class="pot">Garden fund <b id="pot">$0</b></span>
+        <span class="hud-hint">drag to spin · scroll to zoom · click a tile for its deed</span>
       </div>
+      <div class="hud hud-bottom">
+        <p class="center-msg" id="centerMsg"></p>
+        <button class="btn btn-go" id="mainBtn" type="button">Roll</button>
+      </div>
+      <div class="card-pop hidden" id="cardPop"></div>
     </div>
     <aside class="side">
       <section class="panel"><h3>Players</h3><div id="players"></div></section>
@@ -144,6 +136,8 @@
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="vendor/three.min.js"></script>
+<script src="scene3d.js"></script>
 <script src="script.js"></script>
 </body>
 </html>
