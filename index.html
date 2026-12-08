@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Property Tycoon</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="day" data-dice="ivory" data-pips="dots">
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">PT</span>
+    <div>
+      <strong>PROPERTY <em>TYCOON</em></strong>
+      <small>build · bargain · bankrupt your friends</small>
+    </div>
+  </div>
+  <nav>
+    <button class="chip-btn" id="rulesBtn" type="button">How to play</button>
+    <button class="chip-btn" id="themeBtn" type="button">Night shift</button>
+    <button class="chip-btn hidden" id="quitBtn" type="button">Leave table</button>
+  </nav>
+</header>
+
+<!-- ============ LANDING / LOBBY ============ -->
+<main id="lobby">
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="kicker">A city-building board game for 2–4 players</p>
+      <h1>Own the <span class="hl">block.</span><br>Then the <span class="hl hl2">skyline.</span></h1>
+      <p class="lede">Buy lots, stack floors into towers, ride the Metro and squeeze rent out of your rivals. Set up your tycoon below, pick a pawn, choose your dice and take a seat at the table.</p>
+      <a class="btn btn-ink" href="#studio">Customize your tycoon ↓</a>
+    </div>
+
+    <div class="license" id="license" aria-label="Your tycoon license preview">
+      <div class="lic-head"><span>TYCOON LICENSE</span><span id="licNo">№ 0000</span></div>
+      <div class="lic-body">
+        <div class="lic-avatar" id="licAvatar"></div>
+        <div class="lic-info">
+          <h3 id="licName">Player</h3>
+          <p id="licTitle">Rookie Landlord</p>
+          <div class="lic-kit">
+            <span class="lic-pawn" id="licPawn"></span>
+            <span class="lic-tag" id="licPawnName"></span>
+            <span class="lic-tag" id="licDiceName"></span>
+          </div>
+        </div>
+      </div>
+      <div class="lic-foot"><span class="barcode"></span><span>VALID IN ALL DISTRICTS</span></div>
+    </div>
+  </section>
+
+  <section class="studio" id="studio">
+    <article class="card card-profile">
+      <header><span class="step">1</span><h2>Profile</h2></header>
+      <label for="pName">Tycoon name</label>
+      <input id="pName" type="text" maxlength="16" autocomplete="off" placeholder="Your name">
+      <label for="pTitle">Title</label>
+      <select id="pTitle"></select>
+      <label>Face</label>
+      <div class="picker avatars" id="avatarPick"></div>
+      <label>Signature colour</label>
+      <div class="picker swatches" id="colorPick"></div>
+    </article>
+
+    <article class="card card-pawn">
+      <header><span class="step">2</span><h2>Pawn</h2></header>
+      <div class="pawn-stage"><div class="pawn-big" id="pawnBig"></div><div class="pawn-shadow"></div></div>
+      <p class="pawn-name" id="pawnName"></p>
+      <div class="picker pawns" id="pawnPick"></div>
+    </article>
+
+    <article class="card card-dice">
+      <header><span class="step">3</span><h2>Dice</h2></header>
+      <div class="dice-stage" id="lobbyDice"></div>
+      <button class="btn btn-small" id="testRoll" type="button">Test roll</button>
+      <label>Finish</label>
+      <div class="picker skins" id="skinPick"></div>
+      <label>Faces</label>
+      <div class="seg" id="pipPick">
+        <button type="button" data-pips="dots">Dots</button>
+        <button type="button" data-pips="nums">Numbers</button>
+      </div>
+    </article>
+
+    <article class="card card-table">
+      <header><span class="step">4</span><h2>Table</h2></header>
+      <div class="table-row">
+        <div>
+          <label>Rivals</label>
+          <div class="seg" id="rivalCount">
+            <button type="button" data-n="1">1</button>
+            <button type="button" data-n="2">2</button>
+            <button type="button" data-n="3">3</button>
+          </div>
+        </div>
+        <div>
+          <label>Starting cash</label>
+          <div class="seg" id="cashPick">
+            <button type="button" data-cash="1000">$1000</button>
+            <button type="button" data-cash="1500">$1500</button>
+            <button type="button" data-cash="2000">$2000</button>
+          </div>
+        </div>
+      </div>
+      <div id="rivalList" class="rival-list"></div>
+      <p class="hint">Tap a rival's pawn to swap it. Switch a rival to “Human” for pass-and-play.</p>
+      <button class="btn btn-go" id="startBtn" type="button">Take a seat <span>→</span></button>
+    </article>
+  </section>
+</main>
+
+<!-- ============ GAME ============ -->
+<main id="game" class="hidden">
+  <div class="game-grid">
+    <div class="board-col">
+      <div class="board" id="board">
+        <div class="center">
+          <div class="center-logo">PROPERTY<b>TYCOON</b></div>
+          <div class="pot">Garden fund <b id="pot">$0</b></div>
+          <div class="dice-tray" id="diceTray"></div>
+          <button class="btn btn-go" id="mainBtn" type="button">Roll</button>
+          <p class="center-msg" id="centerMsg"></p>
+          <div class="card-pop hidden" id="cardPop"></div>
+        </div>
+        <div class="pawn-layer" id="pawnLayer"></div>
+      </div>
+    </div>
+    <aside class="side">
+      <section class="panel"><h3>Players</h3><div id="players"></div></section>
+      <section class="panel panel-action"><h3>Your move</h3><div id="actions"></div></section>
+      <section class="panel"><h3>Deed</h3><div id="deed"></div></section>
+      <section class="panel"><h3>Ticker</h3><div id="log" class="log"></div></section>
+    </aside>
+  </div>
+</main>
+
+<div class="modal hidden" id="modal">
+  <div class="modal-card">
+    <button class="modal-close" id="modalClose" type="button" aria-label="Close">×</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="script.js"></script>
+</body>
+</html>
