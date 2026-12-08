@@ -255,3 +255,6 @@ body[data-theme="day"] .pot b { color: #0f9d7a; }
   .dock { flex-direction: column; border-radius: 22px; padding: 12px; gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+
+.modal-card .kicker { margin-bottom: 10px; }
+.auction-high { padding: 10px 14px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line); }

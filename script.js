@@ -378,7 +378,7 @@ function startGame() {
 }
 
 function toLobby() {
-  GEN++; G = null;
+  GEN++; G = null; modalPending = null;
   closeModal();
   show('landing');
 }
@@ -422,8 +422,10 @@ function renderActions() {
     const t = TILES[pr.i];
     box.innerHTML = `<p><b>${t.name}</b> is for sale at <b>${money(t.price)}</b>. You have ${money(p.cash)}.</p>
       <div class="btn-row"><button class="btn btn-go btn-small" data-act="answer" data-v="buy"${p.cash < t.price ? ' disabled' : ''}>Buy it</button>
-      <button class="btn btn-small" data-act="answer" data-v="pass">Pass</button></div>
+      <button class="btn btn-small" data-act="answer" data-v="auction">Auction</button></div>
       ${p.cash < t.price ? '<p class="hint">Short on cash — mortgage a deed to afford it.</p>' : ''}`;
+  } else if (pr && pr.type === 'auction') {
+    box.innerHTML = `<p><b>${TILES[pr.i].name}</b> is up for auction — ${tag(pr.bidder)} to bid.</p>`;
   } else if (pr && pr.type === 'debt') {
     box.innerHTML = `<p class="warn">You owe <b>${money(pr.amount)}</b> to ${pr.to ? tag(pr.to) : 'the bank'} but only hold ${money(p.cash)}.</p>
       <p class="hint">Click your tiles to sell floors or mortgage deeds, then settle up.</p>
@@ -613,11 +615,20 @@ async function land(p) {
   if (msg) await announce(...msg);
   if (ownable(t)) {
     if (o.owner === null) {
-      const want = p.bot ? botWantsBuy(p, i) : (await ask({ type: 'buy', i })) === 'buy';
+      let want;
+      if (p.bot) want = botWantsBuy(p, i);
+      else {
+        openModal(buyPopup(p, i));
+        want = (await ask({ type: 'buy', i })) === 'buy';
+        closeModal();
+      }
       if (want && p.cash >= t.price) {
         p.cash -= t.price; o.owner = p.id;
         log(`${tag(p)} buys <b>${t.name}</b> for ${money(t.price)}.`);
-      } else log(`${tag(p)} passes on <b>${t.name}</b>.`);
+      } else {
+        log(`${tag(p)} sends <b>${t.name}</b> to auction.`);
+        await auction(i, p);
+      }
     } else if (o.owner !== p.id) {
       if (o.mort) log(`${tag(p)} lands on mortgaged <b>${t.name}</b> — no rent.`);
       else {
@@ -639,6 +650,79 @@ async function land(p) {
   } else if (t.type === 'summons') {
     toAudit(p);
   }
+  render();
+}
+
+/* ---------------- buy / auction pop-ups ---------------- */
+
+const tileHead = i => {
+  const t = TILES[i];
+  return `<p class="kicker" style="color:${t.group ? GROUPS[t.group].color : 'var(--muted)'}">${t.group ? GROUPS[t.group].name || 'District' : 'For sale'}</p><h2>${t.name}</h2>`;
+};
+
+function buyPopup(p, i) {
+  const t = TILES[i], short = p.cash < t.price;
+  return `${tileHead(i)}
+    <p>${tag(p)}, this one is unowned. Buy it for <b>${money(t.price)}</b>, or put it up for auction? You have <b>${money(p.cash)}</b>.</p>
+    ${short ? '<p class="hint">Short on cash — close this box to mortgage a deed, then buy from the “Your move” panel.</p>' : ''}
+    <div class="btn-row"><button class="btn btn-go" data-act="answer" data-v="buy"${short ? ' disabled' : ''}>Buy for ${money(t.price)}</button>
+    <button class="btn" data-act="answer" data-v="auction">Auction it</button></div>`;
+}
+
+function auctionPopup(i, b, high, leader, human) {
+  const next = n => high + n;
+  const bidBtn = n => `<button class="btn btn-go btn-small" data-act="answer" data-v="${n}"${b.cash < next(n) ? ' disabled' : ''}>Bid ${money(next(n))}</button>`;
+  return `${tileHead(i)}
+    <p>Auction · list price ${money(TILES[i].price)}</p>
+    <p class="auction-high">${leader ? `High bid <b>${money(high)}</b> by ${tag(leader)}` : 'No bids yet'}</p>
+    ${human
+      ? `<p>${tag(b)}, your bid? You have <b>${money(b.cash)}</b>.</p>
+         <div class="btn-row">${bidBtn(10)}${bidBtn(50)}${bidBtn(100)}
+         <button class="btn btn-small btn-danger" data-act="answer" data-v="out">Drop out</button></div>`
+      : `<p>${tag(b)} is thinking…</p>`}`;
+}
+
+function botMaxBid(p, i) {
+  const t = TILES[i];
+  const completes = t.group && groupTiles(t.group).every(j => j === i || G.own[j].owner === p.id);
+  return completes ? p.cash : Math.min(p.cash - 50, Math.round(t.price * (0.7 + Math.random() * 0.4)));
+}
+
+// Everyone still in the game bids in turn, starting with whoever landed here.
+async function auction(i, starter) {
+  const g = G, t = TILES[i];
+  const from = g.players.indexOf(starter);
+  const active = g.players.map((_, k) => g.players[(from + k) % g.players.length]).filter(q => !q.out && q.cash >= 10);
+  const limit = new Map(active.filter(q => q.bot).map(q => [q, botMaxBid(q, i)]));
+  const step = Math.max(10, Math.round(t.price / 100) * 10);
+  let high = 0, leader = null, k = 0;
+
+  while (active.length && !(active.length === 1 && active[0] === leader)) {
+    if (G !== g) return;
+    const b = active[k % active.length];
+    const watched = active.some(q => !q.bot);
+    let bid = 0;
+    if (b.bot) {
+      if (watched) { modalPending = () => openModal(auctionPopup(i, b, high, leader, false)); modalPending(); await sleep(650); }
+      bid = Math.min(limit.get(b), high + step);
+      if (bid < high + 10) bid = 0;
+    } else if (b.cash >= high + 10) {
+      modalPending = () => openModal(auctionPopup(i, b, high, leader, true));
+      modalPending();
+      const v = await ask({ type: 'auction', i, bidder: b });
+      if (v !== 'out' && b.cash >= high + +v) bid = high + +v;
+    }
+    modalPending = null;
+    if (G !== g) return;
+    if (bid) { high = bid; leader = b; k++; }
+    else { active.splice(k % active.length, 1); if (watched && !active.some(q => !q.bot)) closeModal(); }
+  }
+  modalPending = null; closeModal();
+  if (leader) {
+    leader.cash -= high; g.own[i].owner = leader.id;
+    log(`🔨 ${tag(leader)} wins the auction for <b>${t.name}</b> at ${money(high)}.`);
+    toast(`${leader.name} wins ${t.name} for ${money(high)}`);
+  } else log(`No one bids on <b>${t.name}</b> — it stays unowned.`);
   render();
 }
 
@@ -835,12 +919,14 @@ function sendTrade() {
 /* ---------------- modal + global events ---------------- */
 
 function openModal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); }
-function closeModal() { $('#modal').classList.add('hidden'); }
+// While an auction is waiting on someone, closing any modal brings its pop-up back.
+let modalPending = null;
+function closeModal() { if (modalPending && G) return modalPending(); $('#modal').classList.add('hidden'); }
 
 const RULES = `<h2>How to play</h2>
 <ul>
 <li><b>Roll</b> and move clockwise. Passing <b>Payday Plaza</b> pays $${SALARY}.</li>
-<li>Land on an unowned lot, Metro line or utility to <b>buy</b> it. Land on a rival's and you pay <b>rent</b>.</li>
+<li>Land on an unowned lot, Metro line or utility to <b>buy</b> it — or send it to <b>auction</b>, where every player can bid. Land on a rival's and you pay <b>rent</b>.</li>
 <li>Own every lot in a colour set to double its rent and start adding <b>floors</b> — four floors, then a <b>Tower</b>. Build evenly across the set.</li>
 <li><b>Fortune</b> and <b>Headline</b> cards shake things up. Taxes feed the <b>Garden fund</b>; land on the Rooftop Garden to scoop it.</li>
 <li>A <b>Summons</b> (or three doubles in a row) sends you to the <b>Audit Office</b>. Throw doubles, pay $${BAIL} or use a waiver to leave.</li>
