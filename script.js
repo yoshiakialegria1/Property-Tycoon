@@ -32,8 +32,8 @@ function show(screen) {
 /* ---------------- setup state (saved in the browser) ---------------- */
 
 const DEFAULT_SETUP = {
-  theme: 'night', dice: 'ivory', pips: 'dots', cash: 1500, count: 3,
-  seats: DEFAULT_NAMES.map((name, i) => ({ name, bot: i > 0, pawn: PAWNS[i].id, color: COLORS[i] }))
+  theme: 'night', pips: 'dots', cash: 1500, count: 3,
+  seats: DEFAULT_NAMES.map((name, i) => ({ name, bot: i > 0, pawn: PAWNS[i].id, color: COLORS[i], dice: SKINS[i].id }))
 };
 let P = loadSetup();
 function loadSetup() {
@@ -54,9 +54,9 @@ function fixClashes() {
     if (!COLORS.includes(s.color) || colors.has(s.color)) s.color = COLORS.find(c => !colors.has(c));
     pawns.add(s.pawn); colors.add(s.color);
   });
+  P.seats.forEach((s, i) => { if (!SKINS.some(k => k.id === s.dice)) s.dice = SKINS[i % SKINS.length].id; });   // dice may be shared
 }
 
-let setupDice = null;
 function renderSetup() {
   fixClashes();
   document.body.dataset.theme = P.theme;
@@ -79,17 +79,23 @@ function renderSetup() {
         <button type="button" class="arrow" data-dir="1" data-seat="${i}" aria-label="Next piece">→</button>
       </div>
       <p class="piece-name">${PAWNS.find(p => p.id === s.pawn).name}</p>
+      <div class="turntable dice-pick">
+        <button type="button" class="arrow" data-dice="-1" data-seat="${i}" aria-label="Previous dice">←</button>
+        <canvas class="pv" data-dpv="${i}" title="Click to test roll"></canvas>
+        <button type="button" class="arrow" data-dice="1" data-seat="${i}" aria-label="Next dice">→</button>
+      </div>
+      <p class="dice-name">${SKINS.find(k => k.id === s.dice).name} dice</p>
       <input type="text" maxlength="16" value="${esc(s.name)}" data-name="${i}" aria-label="Player ${i + 1} name" placeholder="Name">
       <div class="swatches">${COLORS.map(c => `<button type="button" class="swatch${c === s.color ? ' on' : ''}" style="background:${c}" data-color="${c}" data-seat="${i}"${c !== s.color && usedColors.includes(c) ? ' disabled' : ''} aria-label="Colour"></button>`).join('')}</div>
     </article>`).join('');
-  $$('#seatGrid canvas').forEach(c => setPawnPreview(c, P.seats[+c.dataset.pv].pawn, P.seats[+c.dataset.pv].color));
-
-  setupDice = setDicePreview($('#dicePreview'), P.dice, P.pips);
-  $('#diceName').textContent = SKINS.find(s => s.id === P.dice).name;
+  $$('#seatGrid canvas[data-pv]').forEach(c => setPawnPreview(c, P.seats[+c.dataset.pv].pawn, P.seats[+c.dataset.pv].color));
+  $$('#seatGrid canvas[data-dpv]').forEach(c => setDicePreview(c, P.seats[+c.dataset.dpv].dice, P.pips));
 }
 
 function initSetup() {
   $('#setup').addEventListener('click', e => {
+    const dc = e.target.closest('canvas[data-dpv]');
+    if (dc && dc._pv) return dc._pv.dice.roll([1 + rnd(6), 1 + rnd(6)], 1);      // click the dice to test roll
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset, s = d.seat !== undefined ? P.seats[+d.seat] : null;
     if (d.count) P.count = +d.count;
@@ -102,10 +108,10 @@ function initSetup() {
       let k = PAWNS.findIndex(p => p.id === s.pawn);
       do { k = (k + +d.dir + PAWNS.length) % PAWNS.length; } while (taken.has(PAWNS[k].id));
       s.pawn = PAWNS[k].id;
-    } else if (d.skin) {
-      const k = SKINS.findIndex(x => x.id === P.dice);
-      P.dice = SKINS[(k + +d.skin + SKINS.length) % SKINS.length].id;
-    } else if (b.id === 'testRoll') { setupDice.roll([1 + rnd(6), 1 + rnd(6)], 1); return; }
+    } else if (d.dice && s) {
+      const k = SKINS.findIndex(x => x.id === s.dice);
+      s.dice = SKINS[(k + +d.dice + SKINS.length) % SKINS.length].id;
+    }
     else if (b.id === 'backBtn') return show('landing');
     else if (b.id === 'okBtn') return startGame();
     else return;
@@ -230,7 +236,7 @@ function startGame() {
   GEN++;
   G = {
     players: seats().map((s, id) => ({
-      id, name: s.name.trim() || DEFAULT_NAMES[id], bot: AUTO || s.bot, color: s.color, pawn: s.pawn,
+      id, name: s.name.trim() || DEFAULT_NAMES[id], bot: AUTO || s.bot, color: s.color, pawn: s.pawn, dice: s.dice,
       thumb: pawnThumb(s.pawn, s.color), cash: P.cash, pos: 0, audit: 0, waivers: 0, out: false
     })),
     own: TILES.map(() => ({ owner: null, level: 0, mort: false })),
@@ -241,9 +247,9 @@ function startGame() {
   show('game');
   Board3D.init($('#stage'));
   Board3D.onTile = i => { if (G) { G.sel = i; render(); } };
-  Board3D.build(G.players, P.dice, P.pips);
+  Board3D.build(G.players, G.players[0].dice, P.pips);
   Board3D.resize();
-  $('#cardPop').classList.add('hidden');
+  $('#cardPop').classList.add('hidden'); $('#tilePop').classList.add('hidden');
   log('The table is set. Everyone starts with <b>' + money(P.cash) + '</b>.');
   startTurn();
 }
@@ -323,7 +329,7 @@ function calcRent(i, dice) {
 function renderDeed() {
   const i = G.sel, t = TILES[i], o = G.own[i], box = $('#deed');
   const owner = o.owner !== null ? byId(o.owner) : null;
-  let h = `<div class="deed" style="--g:${t.group ? GROUPS[t.group].color : 'var(--paper-2)'}"><div class="deed-head"><small>${t.group ? GROUPS[t.group].name : { transit: 'Metro line', utility: 'Utility', card: 'Card', tax: 'Tax', start: 'Corner', audit: 'Corner', garden: 'Corner', summons: 'Corner' }[t.type]}</small><b>${t.name}</b></div>`;
+  let h = `<div class="deed" style="--g:${t.group ? GROUPS[t.group].color : '#d9d3ff'}"><div class="deed-head"><small>${t.group ? GROUPS[t.group].name : { transit: 'Metro line', utility: 'Utility', card: 'Card', tax: 'Tax', start: 'Corner', audit: 'Corner', garden: 'Corner', summons: 'Corner' }[t.type]}</small><b>${t.name}</b></div>`;
   if (t.type === 'prop') {
     h += '<table class="rents">' + RENT_MULT.map((m, l) => `<tr class="${owner && o.level === l && !o.mort ? 'on' : ''}"><td>${LEVEL_NAMES[l]}</td><td>${money(baseRent(t) * m)}</td></tr>`).join('') + '</table>' +
       `<p class="hint">Rent doubles on empty lots when one player owns the whole ${GROUPS[t.group].name} set. Each floor costs ${money(buildCost(i))}.</p>`;
@@ -436,6 +442,37 @@ function toAudit(p) {
   render();
 }
 
+// Short pop-up over the board: used for "whose turn" and for every tile landed on.
+async function announce(kicker, title, body, color, ms = 1500) {
+  const el = $('#tilePop');
+  el.style.setProperty('--c', color || 'var(--gold)');
+  el.innerHTML = `<small>${kicker}</small><b>${title}</b>${body ? `<p>${body}</p>` : ''}`;
+  el.classList.remove('hidden');
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  await sleep(ms);
+  el.classList.add('hidden');
+}
+
+function tileMessage(p, i) {
+  const t = TILES[i], o = G.own[i], color = t.group ? GROUPS[t.group].color : null;
+  if (ownable(t)) {
+    const kind = t.group ? GROUPS[t.group].name : t.type === 'transit' ? 'Metro line' : 'Utility';
+    if (o.owner === null) return ['For sale', t.name, `${kind} · ${money(t.price)}`, color || '#ffc857'];
+    if (o.owner === p.id) return ['Home turf', t.name, `${esc(p.name)} owns this one. Nothing to pay.`, color || p.color];
+    const owner = byId(o.owner);
+    if (o.mort) return ['Mortgaged', t.name, `Owned by ${esc(owner.name)}, but no rent is due.`, color || owner.color];
+    return ['Rent due', t.name, `Pay ${money(calcRent(i, G.dice[0] + G.dice[1]))} to ${esc(owner.name)}.`, color || owner.color];
+  }
+  return {
+    start: ['Payday', t.name, `Salary collected: +${money(SALARY)}.`, '#ffc928'],
+    tax: ['Tax', t.name, `Pay ${money(t.amount)} into the Garden fund.`, '#ff6b5e'],
+    audit: ['Just visiting', t.name, 'Nobody is asking questions. Yet.', '#b9b2ff'],
+    garden: ['Rest stop', t.name, G.pot > 0 ? `Collect the ${money(G.pot)} Garden fund!` : 'Put your feet up. The fund is empty.', '#9be3a8'],
+    summons: ['Summons!', 'Go to the Audit Office', 'No salary on the way.', '#ff5a36'],
+    card: null
+  }[t.type];
+}
+
 async function showCard(deck, text) {
   const el = $('#cardPop');
   el.className = 'card-pop ' + deck;
@@ -447,6 +484,8 @@ async function showCard(deck, text) {
 async function land(p) {
   const i = p.pos, t = TILES[i], o = G.own[i];
   G.sel = i; render();
+  const msg = tileMessage(p, i);
+  if (msg) await announce(...msg);
   if (ownable(t)) {
     if (o.owner === null) {
       const want = p.bot ? botWantsBuy(p, i) : (await ask({ type: 'buy', i })) === 'buy';
@@ -482,9 +521,13 @@ async function land(p) {
 
 async function startTurn() {
   const p = cur();
-  G.phase = 'roll'; G.doubles = 0; G.busy = false;
+  G.phase = 'roll'; G.doubles = 0; G.busy = true;
+  Board3D.dice.reskin(p.dice, P.pips);
   render();
-  if (p.bot) { await sleep(800); doRoll(); }
+  await announce(p.bot ? 'CPU turn' : 'Your turn', `<img src="${p.thumb}" alt="">${esc(p.name)}`, p.audit ? 'Stuck in the Audit Office.' : p.bot ? '' : 'Roll the dice!', p.color, 1300);
+  G.busy = false;
+  render();
+  if (p.bot) { await sleep(300); doRoll(); }
 }
 
 async function rollDice() {

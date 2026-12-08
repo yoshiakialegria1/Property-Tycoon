@@ -34,7 +34,7 @@
     </div>
     <div class="hero-piece">
       <canvas id="heroPiece" class="pv"></canvas>
-      <span class="hero-tag">10 pieces · 6 dice sets</span>
+      <span class="hero-tag">10 pieces · 8 dice sets</span>
     </div>
   </section>
 
@@ -57,7 +57,7 @@
 
   <section class="cta">
     <h2>Ready to take a seat?</h2>
-    <p>Next you'll pick a 3D piece and a name for every player, then choose your dice.</p>
+    <p>Next, every player picks a 3D piece, a name and their own dice.</p>
     <button class="btn btn-go btn-start" type="button" data-start>Start <span>→</span></button>
   </section>
 </main>
@@ -78,26 +78,14 @@
         <div class="seg" id="cashPick">
           <button type="button" data-cash="1000">$1000</button><button type="button" data-cash="1500">$1500</button><button type="button" data-cash="2000">$2000</button>
         </div></div>
+      <div><label>Dice faces</label>
+        <div class="seg" id="pipPick">
+          <button type="button" data-pips="dots">Dots</button><button type="button" data-pips="nums">Numbers</button>
+        </div></div>
     </div>
   </div>
 
   <div class="seat-grid" id="seatGrid"></div>
-
-  <section class="dice-bar card">
-    <div class="turntable dice-table">
-      <button type="button" class="arrow" data-skin="-1" aria-label="Previous dice">←</button>
-      <canvas id="dicePreview" class="pv"></canvas>
-      <button type="button" class="arrow" data-skin="1" aria-label="Next dice">→</button>
-    </div>
-    <div class="dice-opts">
-      <label>Table dice</label>
-      <p class="piece-name" id="diceName">Ivory</p>
-      <div class="seg" id="pipPick">
-        <button type="button" data-pips="dots">Dots</button><button type="button" data-pips="nums">Numbers</button>
-      </div>
-      <button class="btn btn-small" id="testRoll" type="button">Test roll</button>
-    </div>
-  </section>
 
   <div class="setup-foot">
     <button class="btn" id="backBtn" type="button">← Back</button>
@@ -120,6 +108,7 @@
         </div>
       </div>
       <div class="card-pop hidden" id="cardPop"></div>
+      <div class="tile-pop hidden" id="tilePop"></div>
     </div>
     <aside class="side">
       <section class="panel"><h3>Players</h3><div id="players"></div></section>

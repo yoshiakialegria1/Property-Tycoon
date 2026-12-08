@@ -128,7 +128,9 @@ const SKINS = [
   { id: 'neon', name: 'Neon', bg: ['#1a1530', '#0d0a18'], pip: '#c6f432', edge: '#c6f432', glow: 0.9 },
   { id: 'bubblegum', name: 'Bubblegum', bg: ['#ffa6d3', '#ff7dbd'], pip: '#ffffff', edge: '#8a1f55' },
   { id: 'gold', name: 'Gold bar', bg: ['#ffe58a', '#e0a21b'], pip: '#4a3200', edge: '#4a3200', metal: 0.6 },
-  { id: 'glass', name: 'Sea glass', bg: ['#b5f1ee', '#6fd3d0'], pip: '#0b4a5c', edge: '#0b4a5c', alpha: 0.82 }
+  { id: 'glass', name: 'Sea glass', bg: ['#b5f1ee', '#6fd3d0'], pip: '#0b4a5c', edge: '#0b4a5c', alpha: 0.82 },
+  { id: 'lava', name: 'Lava', bg: ['#ff8a3d', '#c81d25'], pip: '#fff3b0', edge: '#5a0b0b', glow: 0.45 },
+  { id: 'midnight', name: 'Midnight', bg: ['#27306b', '#0d1233'], pip: '#ffc857', edge: '#ffc857', metal: 0.3 }
 ];
 const PIP_CELLS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 const DIE_FACES = [2, 5, 1, 6, 3, 4];           // BoxGeometry order: +x -x +y -y +z -z
