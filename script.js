@@ -21,6 +21,129 @@ const sleep = ms => { const g = GEN; return new Promise(r => setTimeout(() => { 
 const COLORS = ['#ff5a36', '#2f5bff', '#19c2a8', '#ffc928', '#ff8fc7', '#8b5cf6', '#7bd424', '#ff9f1c'];
 const DEFAULT_NAMES = ['Player One', 'Baroness Byte', 'Sir Loin', 'Madame Mortgage'];
 
+/* ---------------- sound effects (synthesised, no audio files) ---------------- */
+
+const Sfx = {
+  ctx: null, noiseBuf: null,
+  ac() { return P.sound && SPEED >= 1 ? this.audio() : null; },
+  audio() {                                  // shared audio context (also used by the music)
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    if (!this.ctx) {
+      this.ctx = new C();
+      this.noiseBuf = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.25, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    return this.ctx;
+  },
+  env(t, dur, vol) {
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.connect(this.ctx.destination);
+    return g;
+  },
+  noise(t, dur, freq, vol) {
+    const src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter();
+    src.buffer = this.noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2;
+    src.connect(f); f.connect(this.env(t, dur, vol));
+    src.start(t, Math.random() * 0.1, dur + 0.02);
+  },
+  tone(t, f0, f1, dur, vol, type) {
+    const o = this.ctx.createOscillator();
+    o.type = type || 'triangle';
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    o.connect(this.env(t, dur, vol));
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  // dice rattling across the table, then settling with a thud (matches the 1s roll animation)
+  dice() {
+    const c = this.ac(); if (!c) return;
+    let at = c.currentTime;
+    for (let i = 0; i < 8; i++) {
+      this.noise(at, 0.05, 1800 + Math.random() * 2400, 0.32 * (1 - i / 12));
+      this.tone(at, 300 + Math.random() * 140, 130, 0.05, 0.1);
+      at += 0.05 + i * 0.012 + Math.random() * 0.03;
+    }
+    const end = c.currentTime + 0.95;
+    this.tone(end, 190, 70, 0.14, 0.3, 'sine'); this.noise(end, 0.07, 900, 0.28);
+  },
+  // a piece hopping onto a tile; the pitch climbs a little with each step
+  step(n) {
+    const c = this.ac(); if (!c) return;
+    const t = c.currentTime, f = 380 + (n % 12) * 22;
+    this.tone(t, f, f * 1.5, 0.09, 0.16);
+    this.noise(t + 0.07, 0.04, 700, 0.14);
+  }
+};
+
+/* ---------------- background music (an original loop, synthesised) ---------------- */
+
+const midi = n => 440 * 2 ** ((n - 69) / 12);
+const Music = {
+  playing: false, out: null, timer: null, next: 0, pos: 0,
+  STEP: 60 / 86 / 4,                         // sixteenth notes at 86 bpm
+  // one chord per bar: [bass note, chord notes]
+  BARS: [[45, [57, 60, 64, 67]], [41, [53, 57, 60, 64]], [48, [55, 59, 60, 64]], [43, [55, 59, 62, 64]]],
+  ARP: [0, 1, 2, 3, 2, 1, 2, 3],
+  voice(t, freq, dur, vol, type, attack) {
+    const c = Sfx.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.out);
+    o.start(t); o.stop(t + dur + 0.05);
+  },
+  hat(t, vol) {
+    const c = Sfx.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = Sfx.noiseBuf; f.type = 'highpass'; f.frequency.value = 6500;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    src.connect(f); f.connect(g); g.connect(this.out);
+    src.start(t, 0, 0.08);
+  },
+  schedule(t, pos) {
+    const step = pos % 16, [bass, chord] = this.BARS[Math.floor(pos / 16) % 4], bar = this.STEP * 16;
+    if (step === 0) chord.forEach(n => this.voice(t, midi(n), bar * 1.05, 0.045, 'sine', 0.5));          // soft pad
+    if (step === 0 || step === 6 || step === 10) this.voice(t, midi(bass), 0.42, 0.2, 'sine', 0.02);       // bass
+    if (step % 2 === 0) this.voice(t, midi(chord[this.ARP[step / 2]] + 12), 0.3, 0.055, 'triangle', 0.01); // plucked melody
+    if (step === 0 || step === 8) {                                                                        // soft kick
+      const c = Sfx.ctx, o = c.createOscillator(), g = c.createGain();
+      o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.14);
+      g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      o.connect(g); g.connect(this.out); o.start(t); o.stop(t + 0.2);
+    }
+    if (step === 4 || step === 12) this.hat(t, 0.05);
+    if (step % 4 === 2) this.hat(t, 0.02);
+  },
+  start() {
+    if (this.playing || !P.music || SPEED < 1 || document.hidden) return;
+    const c = Sfx.audio(); if (!c) return;
+    this.playing = true;
+    this.out = c.createGain();
+    this.out.gain.setValueAtTime(0.0001, c.currentTime);
+    this.out.gain.linearRampToValueAtTime(0.55, c.currentTime + 1.5);      // fade in
+    this.out.connect(c.destination);
+    this.next = c.currentTime + 0.1; this.pos = 0;
+    const pump = () => { while (this.next < c.currentTime + 0.35) { this.schedule(this.next, this.pos++); this.next += this.STEP; } };
+    pump(); this.timer = setInterval(pump, 100);
+  },
+  stop() {
+    if (!this.playing) return;
+    this.playing = false; clearInterval(this.timer);
+    const c = Sfx.ctx, out = this.out;
+    out.gain.cancelScheduledValues(c.currentTime);
+    out.gain.setValueAtTime(out.gain.value, c.currentTime);
+    out.gain.linearRampToValueAtTime(0.0001, c.currentTime + 0.4);       // fade out
+    setTimeout(() => out.disconnect(), 700);
+  }
+};
+// browsers only allow audio after a click or key press, so the music starts on the first one
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => Music.start()));
+document.addEventListener('visibilitychange', () => { document.hidden ? Music.stop() : Music.start(); });
+
 /* ---------------- screens ---------------- */
 
 function show(screen) {
@@ -32,8 +155,8 @@ function show(screen) {
 /* ---------------- setup state (saved in the browser) ---------------- */
 
 const DEFAULT_SETUP = {
-  theme: 'day', dice: 'ivory', pips: 'dots', cash: 1500, count: 3,
-  seats: DEFAULT_NAMES.map((name, i) => ({ name, bot: i > 0, pawn: PAWNS[i].id, color: COLORS[i] }))
+  theme: 'night', sound: true, music: true, pips: 'dots', cash: 1500, count: 3,
+  seats: DEFAULT_NAMES.map((name, i) => ({ name, bot: i > 0, pawn: PAWNS[i].id, color: COLORS[i], dice: SKINS[i].id }))
 };
 let P = loadSetup();
 function loadSetup() {
@@ -54,9 +177,9 @@ function fixClashes() {
     if (!COLORS.includes(s.color) || colors.has(s.color)) s.color = COLORS.find(c => !colors.has(c));
     pawns.add(s.pawn); colors.add(s.color);
   });
+  P.seats.forEach((s, i) => { if (!SKINS.some(k => k.id === s.dice)) s.dice = SKINS[i % SKINS.length].id; });   // dice may be shared
 }
 
-let setupDice = null;
 function renderSetup() {
   fixClashes();
   document.body.dataset.theme = P.theme;
@@ -79,17 +202,23 @@ function renderSetup() {
         <button type="button" class="arrow" data-dir="1" data-seat="${i}" aria-label="Next piece">→</button>
       </div>
       <p class="piece-name">${PAWNS.find(p => p.id === s.pawn).name}</p>
+      <div class="turntable dice-pick">
+        <button type="button" class="arrow" data-dice="-1" data-seat="${i}" aria-label="Previous dice">←</button>
+        <canvas class="pv" data-dpv="${i}" title="Click to test roll"></canvas>
+        <button type="button" class="arrow" data-dice="1" data-seat="${i}" aria-label="Next dice">→</button>
+      </div>
+      <p class="dice-name">${SKINS.find(k => k.id === s.dice).name} dice</p>
       <input type="text" maxlength="16" value="${esc(s.name)}" data-name="${i}" aria-label="Player ${i + 1} name" placeholder="Name">
       <div class="swatches">${COLORS.map(c => `<button type="button" class="swatch${c === s.color ? ' on' : ''}" style="background:${c}" data-color="${c}" data-seat="${i}"${c !== s.color && usedColors.includes(c) ? ' disabled' : ''} aria-label="Colour"></button>`).join('')}</div>
     </article>`).join('');
-  $$('#seatGrid canvas').forEach(c => setPawnPreview(c, P.seats[+c.dataset.pv].pawn, P.seats[+c.dataset.pv].color));
-
-  setupDice = setDicePreview($('#dicePreview'), P.dice, P.pips);
-  $('#diceName').textContent = SKINS.find(s => s.id === P.dice).name;
+  $$('#seatGrid canvas[data-pv]').forEach(c => setPawnPreview(c, P.seats[+c.dataset.pv].pawn, P.seats[+c.dataset.pv].color));
+  $$('#seatGrid canvas[data-dpv]').forEach(c => setDicePreview(c, P.seats[+c.dataset.dpv].dice, P.pips));
 }
 
 function initSetup() {
   $('#setup').addEventListener('click', e => {
+    const dc = e.target.closest('canvas[data-dpv]');
+    if (dc && dc._pv) { Sfx.dice(); return dc._pv.dice.roll([1 + rnd(6), 1 + rnd(6)], 1); }      // click the dice to test roll
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset, s = d.seat !== undefined ? P.seats[+d.seat] : null;
     if (d.count) P.count = +d.count;
@@ -102,10 +231,10 @@ function initSetup() {
       let k = PAWNS.findIndex(p => p.id === s.pawn);
       do { k = (k + +d.dir + PAWNS.length) % PAWNS.length; } while (taken.has(PAWNS[k].id));
       s.pawn = PAWNS[k].id;
-    } else if (d.skin) {
-      const k = SKINS.findIndex(x => x.id === P.dice);
-      P.dice = SKINS[(k + +d.skin + SKINS.length) % SKINS.length].id;
-    } else if (b.id === 'testRoll') { setupDice.roll([1 + rnd(6), 1 + rnd(6)], 1); return; }
+    } else if (d.dice && s) {
+      const k = SKINS.findIndex(x => x.id === s.dice);
+      s.dice = SKINS[(k + +d.dice + SKINS.length) % SKINS.length].id;
+    }
     else if (b.id === 'backBtn') return show('landing');
     else if (b.id === 'okBtn') return startGame();
     else return;
@@ -230,7 +359,7 @@ function startGame() {
   GEN++;
   G = {
     players: seats().map((s, id) => ({
-      id, name: s.name.trim() || DEFAULT_NAMES[id], bot: AUTO || s.bot, color: s.color, pawn: s.pawn,
+      id, name: s.name.trim() || DEFAULT_NAMES[id], bot: AUTO || s.bot, color: s.color, pawn: s.pawn, dice: s.dice,
       thumb: pawnThumb(s.pawn, s.color), cash: P.cash, pos: 0, audit: 0, waivers: 0, out: false
     })),
     own: TILES.map(() => ({ owner: null, level: 0, mort: false })),
@@ -241,9 +370,9 @@ function startGame() {
   show('game');
   Board3D.init($('#stage'));
   Board3D.onTile = i => { if (G) { G.sel = i; render(); } };
-  Board3D.build(G.players, P.dice, P.pips);
+  Board3D.build(G.players, G.players[0].dice, P.pips);
   Board3D.resize();
-  $('#cardPop').classList.add('hidden');
+  $('#cardPop').classList.add('hidden'); $('#tilePop').classList.add('hidden');
   log('The table is set. Everyone starts with <b>' + money(P.cash) + '</b>.');
   startTurn();
 }
@@ -262,12 +391,14 @@ function render() {
   Board3D.sync(G);
   $('#pot').textContent = money(G.pot);
 
+  const top = Math.max(1, ...G.players.map(worth));
   $('#players').innerHTML = G.players.map(q => `
     <div class="pl${q === p && !G.over ? ' current' : ''}${q.out ? ' out' : ''}" style="--c:${q.color}">
       <img class="pl-av" src="${q.thumb}" alt="">
       <div class="pl-main">
         <div class="pl-name">${esc(q.name)}${q.bot ? ' <span class="badge">CPU</span>' : ''}</div>
         <div class="pl-meta">${q.out ? 'Bankrupt' : `${ownedBy(q.id).length} deeds · worth ${money(worth(q))}${q.audit ? ' · in audit' : ''}${q.waivers ? ' · waiver ×' + q.waivers : ''}`}</div>
+        <div class="pl-bar"><i style="width:${q.out ? 0 : Math.round(worth(q) / top * 100)}%"></i></div>
         <div class="pl-dots">${ownedBy(q.id).map(i => `<i style="background:${TILES[i].group ? GROUPS[TILES[i].group].color : 'var(--ink)'}"${G.own[i].mort ? ' class="m"' : ''}></i>`).join('')}</div>
       </div>
       <div class="pl-cash">${q.out ? '—' : money(q.cash)}</div>
@@ -321,7 +452,7 @@ function calcRent(i, dice) {
 function renderDeed() {
   const i = G.sel, t = TILES[i], o = G.own[i], box = $('#deed');
   const owner = o.owner !== null ? byId(o.owner) : null;
-  let h = `<div class="deed" style="--g:${t.group ? GROUPS[t.group].color : 'var(--paper-2)'}"><div class="deed-head"><small>${t.group ? GROUPS[t.group].name : { transit: 'Metro line', utility: 'Utility', card: 'Card', tax: 'Tax', start: 'Corner', audit: 'Corner', garden: 'Corner', summons: 'Corner' }[t.type]}</small><b>${t.name}</b></div>`;
+  let h = `<div class="deed" style="--g:${t.group ? GROUPS[t.group].color : '#d9d3ff'}"><div class="deed-head"><small>${t.group ? GROUPS[t.group].name : { transit: 'Metro line', utility: 'Utility', card: 'Card', tax: 'Tax', start: 'Corner', audit: 'Corner', garden: 'Corner', summons: 'Corner' }[t.type]}</small><b>${t.name}</b></div>`;
   if (t.type === 'prop') {
     h += '<table class="rents">' + RENT_MULT.map((m, l) => `<tr class="${owner && o.level === l && !o.mort ? 'on' : ''}"><td>${LEVEL_NAMES[l]}</td><td>${money(baseRent(t) * m)}</td></tr>`).join('') + '</table>' +
       `<p class="hint">Rent doubles on empty lots when one player owns the whole ${GROUPS[t.group].name} set. Each floor costs ${money(buildCost(i))}.</p>`;
@@ -419,19 +550,52 @@ function endGame(w) {
 
 /* ---------------- movement ---------------- */
 
+let hops = 0;
 async function step(p, dir) {
+  Sfx.step(hops++);
   p.pos = (p.pos + dir + N) % N;
   if (p.pos === 0 && dir > 0) { p.cash += SALARY; log(`${tag(p)} reaches Payday Plaza: <b>+${money(SALARY)}</b>.`); }
   Board3D.sync(G);
   await sleep(170);
 }
-async function moveBy(p, n) { for (let k = 0; k < n; k++) await step(p, 1); }
+async function moveBy(p, n) { hops = 0; for (let k = 0; k < n; k++) await step(p, 1); }
 async function moveTo(p, idx) { while (p.pos !== idx) await step(p, 1); G.sel = p.pos; render(); }
 async function moveBack(p, n) { for (let k = 0; k < n; k++) await step(p, -1); }
 function toAudit(p) {
   p.pos = AUDIT_POS; p.audit = 3; G.sel = AUDIT_POS;
   log(`${tag(p)} is hauled into the <b>Audit Office</b>.`);
   render();
+}
+
+// Short pop-up over the board: used for "whose turn" and for every tile landed on.
+async function announce(kicker, title, body, color, ms = 1500) {
+  const el = $('#tilePop');
+  el.style.setProperty('--c', color || 'var(--gold)');
+  el.innerHTML = `<small>${kicker}</small><b>${title}</b>${body ? `<p>${body}</p>` : ''}`;
+  el.classList.remove('hidden');
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  await sleep(ms);
+  el.classList.add('hidden');
+}
+
+function tileMessage(p, i) {
+  const t = TILES[i], o = G.own[i], color = t.group ? GROUPS[t.group].color : null;
+  if (ownable(t)) {
+    const kind = t.group ? GROUPS[t.group].name : t.type === 'transit' ? 'Metro line' : 'Utility';
+    if (o.owner === null) return ['For sale', t.name, `${kind} · ${money(t.price)}`, color || '#ffc857'];
+    if (o.owner === p.id) return ['Home turf', t.name, `${esc(p.name)} owns this one. Nothing to pay.`, color || p.color];
+    const owner = byId(o.owner);
+    if (o.mort) return ['Mortgaged', t.name, `Owned by ${esc(owner.name)}, but no rent is due.`, color || owner.color];
+    return ['Rent due', t.name, `Pay ${money(calcRent(i, G.dice[0] + G.dice[1]))} to ${esc(owner.name)}.`, color || owner.color];
+  }
+  return {
+    start: ['Payday', t.name, `Salary collected: +${money(SALARY)}.`, '#ffc928'],
+    tax: ['Tax', t.name, `Pay ${money(t.amount)} into the Garden fund.`, '#ff6b5e'],
+    audit: ['Just visiting', t.name, 'Nobody is asking questions. Yet.', '#b9b2ff'],
+    garden: ['Rest stop', t.name, G.pot > 0 ? `Collect the ${money(G.pot)} Garden fund!` : 'Put your feet up. The fund is empty.', '#9be3a8'],
+    summons: ['Summons!', 'Go to the Audit Office', 'No salary on the way.', '#ff5a36'],
+    card: null
+  }[t.type];
 }
 
 async function showCard(deck, text) {
@@ -445,6 +609,8 @@ async function showCard(deck, text) {
 async function land(p) {
   const i = p.pos, t = TILES[i], o = G.own[i];
   G.sel = i; render();
+  const msg = tileMessage(p, i);
+  if (msg) await announce(...msg);
   if (ownable(t)) {
     if (o.owner === null) {
       const want = p.bot ? botWantsBuy(p, i) : (await ask({ type: 'buy', i })) === 'buy';
@@ -480,15 +646,20 @@ async function land(p) {
 
 async function startTurn() {
   const p = cur();
-  G.phase = 'roll'; G.doubles = 0; G.busy = false;
+  G.phase = 'roll'; G.doubles = 0; G.busy = true;
+  Board3D.dice.reskin(p.dice, P.pips);
   render();
-  if (p.bot) { await sleep(800); doRoll(); }
+  await announce(p.bot ? 'CPU turn' : 'Your turn', `<img src="${p.thumb}" alt="">${esc(p.name)}`, p.audit ? 'Stuck in the Audit Office.' : p.bot ? '' : 'Roll the dice!', p.color, 1300);
+  G.busy = false;
+  render();
+  if (p.bot) { await sleep(300); doRoll(); }
 }
 
 async function rollDice() {
   const a = 1 + rnd(6), b = 1 + rnd(6);
   G.dice = [a, b];
   Board3D.roll([a, b], 1 * SPEED);
+  Sfx.dice();
   await sleep(1100);
   return [a, b];
 }
@@ -703,6 +874,12 @@ $('#mainBtn').addEventListener('click', () => {
   else if (G.phase === 'end') nextTurn();
 });
 $('#rulesBtn').addEventListener('click', () => openModal(RULES));
+const soundLabel = () => { $('#soundBtn').textContent = P.sound ? 'Sound on' : 'Sound off'; };
+$('#soundBtn').addEventListener('click', () => { P.sound = !P.sound; saveSetup(); soundLabel(); if (P.sound) Sfx.step(4); });
+soundLabel();
+const musicLabel = () => { $('#musicBtn').textContent = P.music ? 'Music on' : 'Music off'; };
+$('#musicBtn').addEventListener('click', () => { P.music = !P.music; saveSetup(); musicLabel(); P.music ? Music.start() : Music.stop(); });
+musicLabel();
 $('#modalClose').addEventListener('click', closeModal);
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 $('#themeBtn').addEventListener('click', () => { P.theme = P.theme === 'day' ? 'night' : 'day'; saveSetup(); document.body.dataset.theme = P.theme; $('#themeBtn').textContent = P.theme === 'day' ? 'Night shift' : 'Day shift'; });

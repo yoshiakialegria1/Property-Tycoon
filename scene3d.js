@@ -128,7 +128,9 @@ const SKINS = [
   { id: 'neon', name: 'Neon', bg: ['#1a1530', '#0d0a18'], pip: '#c6f432', edge: '#c6f432', glow: 0.9 },
   { id: 'bubblegum', name: 'Bubblegum', bg: ['#ffa6d3', '#ff7dbd'], pip: '#ffffff', edge: '#8a1f55' },
   { id: 'gold', name: 'Gold bar', bg: ['#ffe58a', '#e0a21b'], pip: '#4a3200', edge: '#4a3200', metal: 0.6 },
-  { id: 'glass', name: 'Sea glass', bg: ['#b5f1ee', '#6fd3d0'], pip: '#0b4a5c', edge: '#0b4a5c', alpha: 0.82 }
+  { id: 'glass', name: 'Sea glass', bg: ['#b5f1ee', '#6fd3d0'], pip: '#0b4a5c', edge: '#0b4a5c', alpha: 0.82 },
+  { id: 'lava', name: 'Lava', bg: ['#ff8a3d', '#c81d25'], pip: '#fff3b0', edge: '#5a0b0b', glow: 0.45 },
+  { id: 'midnight', name: 'Midnight', bg: ['#27306b', '#0d1233'], pip: '#ffc857', edge: '#ffc857', metal: 0.3 }
 ];
 const PIP_CELLS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 const DIE_FACES = [2, 5, 1, 6, 3, 4];           // BoxGeometry order: +x -x +y -y +z -z
@@ -334,7 +336,7 @@ const tileXZ = i => { const [r, c] = tilePos(i); return [c - 4.5, r - 4.5]; };
 const OUTWARD = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0], corner: [0, 0] };
 
 const Board3D = {
-  ready: false, onTile: null, active: -1, az: 0, pol: 0.5, rad: 17.6,
+  ready: false, onTile: null, active: -1, az: 0, pol: 0.5, rad: 19,
 
   init(stage) {
     if (this.ready) return;
@@ -351,7 +353,7 @@ const Board3D = {
     this.top = new THREE.Mesh(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.8 }));
     this.top.position.y = TOP; this.top.receiveShadow = true; this.scene.add(this.top);
     // a second slab underneath gives the board a coloured "shadow" edge
-    this.scene.add(part(new THREE.BoxGeometry(10.9, 0.2, 10.9), stdMat(0xff5a36), 0, -0.25, 0));
+    this.scene.add(part(new THREE.BoxGeometry(10.9, 0.2, 10.9), stdMat(0xffb84d, { metalness: 0.35, roughness: 0.3 }), 0, -0.25, 0));
 
     this.sel = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.98).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2f5bff, transparent: true, opacity: 0.3 }));
     this.sel.position.y = TOP + 0.004; this.scene.add(this.sel);
@@ -407,7 +409,7 @@ const Board3D = {
     });
     if (this.dice) this.scene.remove(this.dice.group);
     this.dice = createDice(this.scene, [[-0.7, TOP + 0.36, 2.1], [0.7, TOP + 0.36, 2.1]], 0.72, skin, pips);
-    this.az = 0; this.pol = 0.5; this.rad = 17.6;
+    this.az = 0; this.pol = 0.5; this.rad = 19;
   },
 
   roll(vals, dur) { this.dice.roll(vals, dur); },
