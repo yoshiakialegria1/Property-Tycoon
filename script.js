@@ -25,8 +25,8 @@ const DEFAULT_NAMES = ['Player One', 'Baroness Byte', 'Sir Loin', 'Madame Mortga
 
 const Sfx = {
   ctx: null, noiseBuf: null,
-  ac() {
-    if (!P.sound || SPEED < 1) return null;
+  ac() { return P.sound && SPEED >= 1 ? this.audio() : null; },
+  audio() {                                  // shared audio context (also used by the music)
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
     if (!this.ctx) {
@@ -79,6 +79,71 @@ const Sfx = {
   }
 };
 
+/* ---------------- background music (an original loop, synthesised) ---------------- */
+
+const midi = n => 440 * 2 ** ((n - 69) / 12);
+const Music = {
+  playing: false, out: null, timer: null, next: 0, pos: 0,
+  STEP: 60 / 86 / 4,                         // sixteenth notes at 86 bpm
+  // one chord per bar: [bass note, chord notes]
+  BARS: [[45, [57, 60, 64, 67]], [41, [53, 57, 60, 64]], [48, [55, 59, 60, 64]], [43, [55, 59, 62, 64]]],
+  ARP: [0, 1, 2, 3, 2, 1, 2, 3],
+  voice(t, freq, dur, vol, type, attack) {
+    const c = Sfx.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.out);
+    o.start(t); o.stop(t + dur + 0.05);
+  },
+  hat(t, vol) {
+    const c = Sfx.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = Sfx.noiseBuf; f.type = 'highpass'; f.frequency.value = 6500;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    src.connect(f); f.connect(g); g.connect(this.out);
+    src.start(t, 0, 0.08);
+  },
+  schedule(t, pos) {
+    const step = pos % 16, [bass, chord] = this.BARS[Math.floor(pos / 16) % 4], bar = this.STEP * 16;
+    if (step === 0) chord.forEach(n => this.voice(t, midi(n), bar * 1.05, 0.045, 'sine', 0.5));          // soft pad
+    if (step === 0 || step === 6 || step === 10) this.voice(t, midi(bass), 0.42, 0.2, 'sine', 0.02);       // bass
+    if (step % 2 === 0) this.voice(t, midi(chord[this.ARP[step / 2]] + 12), 0.3, 0.055, 'triangle', 0.01); // plucked melody
+    if (step === 0 || step === 8) {                                                                        // soft kick
+      const c = Sfx.ctx, o = c.createOscillator(), g = c.createGain();
+      o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.14);
+      g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      o.connect(g); g.connect(this.out); o.start(t); o.stop(t + 0.2);
+    }
+    if (step === 4 || step === 12) this.hat(t, 0.05);
+    if (step % 4 === 2) this.hat(t, 0.02);
+  },
+  start() {
+    if (this.playing || !P.music || SPEED < 1 || document.hidden) return;
+    const c = Sfx.audio(); if (!c) return;
+    this.playing = true;
+    this.out = c.createGain();
+    this.out.gain.setValueAtTime(0.0001, c.currentTime);
+    this.out.gain.linearRampToValueAtTime(0.55, c.currentTime + 1.5);      // fade in
+    this.out.connect(c.destination);
+    this.next = c.currentTime + 0.1; this.pos = 0;
+    const pump = () => { while (this.next < c.currentTime + 0.35) { this.schedule(this.next, this.pos++); this.next += this.STEP; } };
+    pump(); this.timer = setInterval(pump, 100);
+  },
+  stop() {
+    if (!this.playing) return;
+    this.playing = false; clearInterval(this.timer);
+    const c = Sfx.ctx, out = this.out;
+    out.gain.cancelScheduledValues(c.currentTime);
+    out.gain.setValueAtTime(out.gain.value, c.currentTime);
+    out.gain.linearRampToValueAtTime(0.0001, c.currentTime + 0.4);       // fade out
+    setTimeout(() => out.disconnect(), 700);
+  }
+};
+// browsers only allow audio after a click or key press, so the music starts on the first one
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => Music.start()));
+document.addEventListener('visibilitychange', () => { document.hidden ? Music.stop() : Music.start(); });
+
 /* ---------------- screens ---------------- */
 
 function show(screen) {
@@ -90,7 +155,7 @@ function show(screen) {
 /* ---------------- setup state (saved in the browser) ---------------- */
 
 const DEFAULT_SETUP = {
-  theme: 'night', sound: true, pips: 'dots', cash: 1500, count: 3,
+  theme: 'night', sound: true, music: true, pips: 'dots', cash: 1500, count: 3,
   seats: DEFAULT_NAMES.map((name, i) => ({ name, bot: i > 0, pawn: PAWNS[i].id, color: COLORS[i], dice: SKINS[i].id }))
 };
 let P = loadSetup();
@@ -812,6 +877,9 @@ $('#rulesBtn').addEventListener('click', () => openModal(RULES));
 const soundLabel = () => { $('#soundBtn').textContent = P.sound ? 'Sound on' : 'Sound off'; };
 $('#soundBtn').addEventListener('click', () => { P.sound = !P.sound; saveSetup(); soundLabel(); if (P.sound) Sfx.step(4); });
 soundLabel();
+const musicLabel = () => { $('#musicBtn').textContent = P.music ? 'Music on' : 'Music off'; };
+$('#musicBtn').addEventListener('click', () => { P.music = !P.music; saveSetup(); musicLabel(); P.music ? Music.start() : Music.stop(); });
+musicLabel();
 $('#modalClose').addEventListener('click', closeModal);
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 $('#themeBtn').addEventListener('click', () => { P.theme = P.theme === 'day' ? 'night' : 'day'; saveSetup(); document.body.dataset.theme = P.theme; $('#themeBtn').textContent = P.theme === 'day' ? 'Night shift' : 'Day shift'; });
