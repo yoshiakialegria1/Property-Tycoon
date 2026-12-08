@@ -21,6 +21,64 @@ const sleep = ms => { const g = GEN; return new Promise(r => setTimeout(() => { 
 const COLORS = ['#ff5a36', '#2f5bff', '#19c2a8', '#ffc928', '#ff8fc7', '#8b5cf6', '#7bd424', '#ff9f1c'];
 const DEFAULT_NAMES = ['Player One', 'Baroness Byte', 'Sir Loin', 'Madame Mortgage'];
 
+/* ---------------- sound effects (synthesised, no audio files) ---------------- */
+
+const Sfx = {
+  ctx: null, noiseBuf: null,
+  ac() {
+    if (!P.sound || SPEED < 1) return null;
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    if (!this.ctx) {
+      this.ctx = new C();
+      this.noiseBuf = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.25, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    return this.ctx;
+  },
+  env(t, dur, vol) {
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.connect(this.ctx.destination);
+    return g;
+  },
+  noise(t, dur, freq, vol) {
+    const src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter();
+    src.buffer = this.noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2;
+    src.connect(f); f.connect(this.env(t, dur, vol));
+    src.start(t, Math.random() * 0.1, dur + 0.02);
+  },
+  tone(t, f0, f1, dur, vol, type) {
+    const o = this.ctx.createOscillator();
+    o.type = type || 'triangle';
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    o.connect(this.env(t, dur, vol));
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  // dice rattling across the table, then settling with a thud (matches the 1s roll animation)
+  dice() {
+    const c = this.ac(); if (!c) return;
+    let at = c.currentTime;
+    for (let i = 0; i < 8; i++) {
+      this.noise(at, 0.05, 1800 + Math.random() * 2400, 0.32 * (1 - i / 12));
+      this.tone(at, 300 + Math.random() * 140, 130, 0.05, 0.1);
+      at += 0.05 + i * 0.012 + Math.random() * 0.03;
+    }
+    const end = c.currentTime + 0.95;
+    this.tone(end, 190, 70, 0.14, 0.3, 'sine'); this.noise(end, 0.07, 900, 0.28);
+  },
+  // a piece hopping onto a tile; the pitch climbs a little with each step
+  step(n) {
+    const c = this.ac(); if (!c) return;
+    const t = c.currentTime, f = 380 + (n % 12) * 22;
+    this.tone(t, f, f * 1.5, 0.09, 0.16);
+    this.noise(t + 0.07, 0.04, 700, 0.14);
+  }
+};
+
 /* ---------------- screens ---------------- */
 
 function show(screen) {
@@ -32,7 +90,7 @@ function show(screen) {
 /* ---------------- setup state (saved in the browser) ---------------- */
 
 const DEFAULT_SETUP = {
-  theme: 'night', pips: 'dots', cash: 1500, count: 3,
+  theme: 'night', sound: true, pips: 'dots', cash: 1500, count: 3,
   seats: DEFAULT_NAMES.map((name, i) => ({ name, bot: i > 0, pawn: PAWNS[i].id, color: COLORS[i], dice: SKINS[i].id }))
 };
 let P = loadSetup();
@@ -95,7 +153,7 @@ function renderSetup() {
 function initSetup() {
   $('#setup').addEventListener('click', e => {
     const dc = e.target.closest('canvas[data-dpv]');
-    if (dc && dc._pv) return dc._pv.dice.roll([1 + rnd(6), 1 + rnd(6)], 1);      // click the dice to test roll
+    if (dc && dc._pv) { Sfx.dice(); return dc._pv.dice.roll([1 + rnd(6), 1 + rnd(6)], 1); }      // click the dice to test roll
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset, s = d.seat !== undefined ? P.seats[+d.seat] : null;
     if (d.count) P.count = +d.count;
@@ -427,13 +485,15 @@ function endGame(w) {
 
 /* ---------------- movement ---------------- */
 
+let hops = 0;
 async function step(p, dir) {
+  Sfx.step(hops++);
   p.pos = (p.pos + dir + N) % N;
   if (p.pos === 0 && dir > 0) { p.cash += SALARY; log(`${tag(p)} reaches Payday Plaza: <b>+${money(SALARY)}</b>.`); }
   Board3D.sync(G);
   await sleep(170);
 }
-async function moveBy(p, n) { for (let k = 0; k < n; k++) await step(p, 1); }
+async function moveBy(p, n) { hops = 0; for (let k = 0; k < n; k++) await step(p, 1); }
 async function moveTo(p, idx) { while (p.pos !== idx) await step(p, 1); G.sel = p.pos; render(); }
 async function moveBack(p, n) { for (let k = 0; k < n; k++) await step(p, -1); }
 function toAudit(p) {
@@ -534,6 +594,7 @@ async function rollDice() {
   const a = 1 + rnd(6), b = 1 + rnd(6);
   G.dice = [a, b];
   Board3D.roll([a, b], 1 * SPEED);
+  Sfx.dice();
   await sleep(1100);
   return [a, b];
 }
@@ -748,6 +809,9 @@ $('#mainBtn').addEventListener('click', () => {
   else if (G.phase === 'end') nextTurn();
 });
 $('#rulesBtn').addEventListener('click', () => openModal(RULES));
+const soundLabel = () => { $('#soundBtn').textContent = P.sound ? 'Sound on' : 'Sound off'; };
+$('#soundBtn').addEventListener('click', () => { P.sound = !P.sound; saveSetup(); soundLabel(); if (P.sound) Sfx.step(4); });
+soundLabel();
 $('#modalClose').addEventListener('click', closeModal);
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 $('#themeBtn').addEventListener('click', () => { P.theme = P.theme === 'day' ? 'night' : 'day'; saveSetup(); document.body.dataset.theme = P.theme; $('#themeBtn').textContent = P.theme === 'day' ? 'Night shift' : 'Day shift'; });
