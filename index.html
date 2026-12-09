@@ -45,7 +45,7 @@
     <div><b>7</b><span>districts</span></div>
     <div><b>4</b><span>Metro lines</span></div>
     <div><b>2–4</b><span>players</span></div>
-    <div><b>CPU</b><span>or pass-and-play</span></div>
+    <div><b>Online</b><span>CPU or pass-and-play</span></div>
   </section>
 
   <section class="info-grid">
@@ -54,7 +54,7 @@
     <article class="card"><span class="step s3">3</span><h2>Ride and power</h2><p>Metro lines pay more for every line you own. The two utilities charge by the dice roll.</p></article>
     <article class="card"><span class="step s4">4</span><h2>Fortune and Headlines</h2><p>Card tiles hand out windfalls, bills and surprise trips. Taxes pile up in the Garden fund — land on the Rooftop Garden to take it all.</p></article>
     <article class="card"><span class="step s5">5</span><h2>Dodge the audit</h2><p>A Summons, or three doubles in a row, sends you to the Audit Office. Throw doubles, pay the fee or play a waiver to get out.</p></article>
-    <article class="card"><span class="step s6">6</span><h2>Deal or go under</h2><p>Trade deeds and cash with rivals, mortgage when money is tight, and outlast everyone. Last tycoon standing wins.</p></article>
+    <article class="card"><span class="step s6">6</span><h2>Deal or go under</h2><p>Play on one screen or host a room for friends on their own devices. Trade deeds and cash with rivals, mortgage when money is tight, and outlast everyone. Last tycoon standing wins.</p></article>
   </section>
 
   <section class="cta">
@@ -86,6 +86,8 @@
         </div></div>
     </div>
   </div>
+
+  <div class="online-bar" id="onlineBar"></div>
 
   <div class="seat-grid" id="seatGrid"></div>
 
@@ -124,12 +126,15 @@
 <div class="modal hidden" id="modal">
   <div class="modal-card">
     <button class="modal-close" id="modalClose" type="button" aria-label="Close">×</button>
+    <div id="modalHead"></div>
+    <div class="modal-dice hidden" id="modalDice"><canvas class="pv" id="modalDiceCv"></canvas></div>
     <div id="modalBody"></div>
   </div>
 </div>
 <div class="toast" id="toast"></div>
 
 <script src="vendor/three.min.js"></script>
+<script src="vendor/peerjs.min.js"></script>
 <script src="scene3d.js"></script>
 <script src="script.js"></script>
 </body>
