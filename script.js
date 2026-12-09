@@ -449,7 +449,7 @@ function startGame() {
 
 // Show the board for the game in G (hosts and guests both come through here).
 function enterGame() {
-  manualModal = null; hiddenKey = null; diceKey = '';
+  manualModal = null; hiddenKey = null; diceKey = ''; autoKey = null; autoDone = null;
   show('game');
   Board3D.init($('#stage'));
   Board3D.onTile = i => { if (G) { G.sel = i; render(); } };
@@ -765,6 +765,7 @@ const tradeSide = (t, c) => [t !== null ? TILES[t].name : '', c ? money(c) : '']
 // device draws the same one. Only the player it is addressed to gets the buttons.
 //   key  – identifies it, so a closed pop-up stays closed     lock – cannot be closed
 //   dice – show dice with this skin                           side – text for the side panel instead of body
+//   auto – a notice that closes itself after a moment
 function promptView() {
   if (!G) return null;
   if (G.over) {
@@ -818,12 +819,11 @@ function promptView() {
   if (G.phase === 'roll' && (!G.busy || G.rolling)) {
     const p = cur(), me = mine(p), r = G.rolled;
     const label = G.doubles ? 'Doubles — roll again' : p.bot ? 'CPU turn' : me ? 'Your turn' : 'Next up';
-    return { key: 'turn' + G.rollNo, dice: p.dice,
+    return { key: 'turn' + G.rollNo, dice: p.dice, auto: me && !G.rolling,
       head: `<div class="turn-head" style="--c:${p.color}"><img src="${p.thumb}" alt=""><div><small>${label}</small><h2>${esc(p.name)}</h2></div></div>`,
       body: G.rolling ? `<p class="rolled">${r ? `Rolled <b>${r[0]}</b> + <b>${r[1]}</b> = <b>${r[0] + r[1]}</b>${r[0] === r[1] ? ' — doubles!' : ''}` : 'Rolling…'}</p>`
         : (p.audit ? `<p>Stuck in the Audit Office — ${p.audit} roll${p.audit > 1 ? 's' : ''} left to throw doubles.</p>` : '') +
-          (me ? `<div class="btn-row"><button class="btn btn-go" data-act="main">Roll the dice</button><button class="btn" data-act="trade">Propose trade</button></div>
-            <p class="hint">Close this box to build or mortgage first.</p>` : `<p class="hint">${p.bot ? 'Rolling…' : `Waiting for ${esc(p.name)} to roll…`}</p>`),
+          (me ? '<p class="rolled">It\'s your turn — roll the dice!</p>' : `<p class="hint">${p.bot ? 'Rolling…' : `Waiting for ${esc(p.name)} to roll…`}</p>`),
       side: G.rolling ? '<p>Rolling…</p>' : me ? `<p>Roll the dice, or manage your deeds first.</p>
         <div class="btn-row"><button class="btn btn-small" data-act="trade">Propose trade</button></div>` : `<p>${tag(p)} is making moves…</p>` };
   }
@@ -1079,10 +1079,17 @@ function doTrade(o) {
 
 // The modal shows either something this device opened itself (rules, trade form, leave?) or the
 // game's current pop-up from promptView().
-let manualModal = null, hiddenKey = null, shownHtml = null;
+let manualModal = null, hiddenKey = null, shownHtml = null, autoKey = null, autoDone = null;
 function paintModal() {
   let v = manualModal !== null ? { head: '', body: manualModal } : promptView();
   if (v && v.key && v.key === hiddenKey && !v.lock) v = null;
+  if (v && v.auto) {
+    if (autoDone === v.key) v = null;
+    else if (autoKey !== v.key) {
+      const key = autoKey = v.key;
+      setTimeout(() => { autoDone = key; paintModal(); }, Math.max(300, 2000 * SPEED));
+    }
+  }
   const m = $('#modal');
   m.classList.toggle('hidden', !v);
   if (!v) { shownHtml = null; return; }
