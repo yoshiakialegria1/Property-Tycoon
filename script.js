@@ -166,11 +166,7 @@ function loadSetup() {
   } catch (e) { /* ignore broken storage */ }
   return JSON.parse(JSON.stringify(DEFAULT_SETUP));
 }
-function saveSetup() {
-  // a guest's table settings belong to the host, so keep the guest's own saved ones
-  const data = Net.guest ? Object.assign({}, P, JSON.parse(Net.backup)) : P;
-  try { localStorage.setItem('pt-setup-v2', JSON.stringify(data)); } catch (e) { /* private mode */ }
-}
+function saveSetup() { try { localStorage.setItem('pt-setup-v2', JSON.stringify(P)); } catch (e) { /* private mode */ } }
 const seats = () => P.seats.slice(0, P.count);
 
 // every seat at the table needs its own piece and colour
@@ -192,77 +188,44 @@ function renderSetup() {
   $$('#cashPick button').forEach(b => b.classList.toggle('on', +b.dataset.cash === P.cash));
   $$('#pipPick button').forEach(b => b.classList.toggle('on', b.dataset.pips === P.pips));
 
-  $('#setup').classList.toggle('guest', Net.guest);
-  $('#okBtn').disabled = Net.guest;
-  $('#okBtn').innerHTML = Net.guest ? 'Waiting for the host to start…' : 'OK — start the game <span>→</span>';
-  renderOnlineBar();
-
-  // re-rendering must not interrupt someone typing a name
-  const typing = document.activeElement && document.activeElement.dataset.name !== undefined ? document.activeElement : null;
-  const caret = typing && { i: typing.dataset.name, at: typing.selectionStart, value: typing.value };
-
   const usedColors = seats().map(s => s.color);
-  $('#seatGrid').innerHTML = seats().map((s, i) => {
-    const net = Net.seats[i], you = Net.guest ? i === Net.seat : i === 0, lock = Net.guest && !you ? ' disabled' : '';
-    const kind = net ? 'net' : s.bot ? '1' : '0';
-    const seg = (v, label) => `<button type="button" class="${kind === v ? 'on' : ''}" data-bot="${v}" data-seat="${i}">${label}</button>`;
-    return `
+  $('#seatGrid').innerHTML = seats().map((s, i) => `
     <article class="seat" style="--c:${s.color}">
       <header><span class="seat-no">P${i + 1}</span>
-        ${you ? '<span class="seat-you">You</span>'
-          : Net.guest ? `<span class="seat-you">${net ? 'Online' : s.bot ? 'CPU' : 'Human'}</span>`
-          : `<div class="seg seg-small">${seg('1', 'CPU')}${seg('0', 'Human')}${Net.host ? seg('net', 'Online') : ''}</div>`}
+        ${i === 0 ? '<span class="seat-you">You</span>' : `<div class="seg seg-small">
+          <button type="button" class="${s.bot ? 'on' : ''}" data-bot="1" data-seat="${i}">CPU</button>
+          <button type="button" class="${s.bot ? '' : 'on'}" data-bot="0" data-seat="${i}">Human</button></div>`}
       </header>
-      ${net && !you ? `<p class="seat-net${net === 'open' ? '' : ' on'}">${net === 'open' ? 'Waiting for a player to join…' : 'Connected'}</p>` : ''}
       <div class="turntable">
-        <button type="button" class="arrow" data-dir="-1" data-seat="${i}" aria-label="Previous piece"${lock}>←</button>
+        <button type="button" class="arrow" data-dir="-1" data-seat="${i}" aria-label="Previous piece">←</button>
         <canvas class="pv" data-pv="${i}"></canvas>
-        <button type="button" class="arrow" data-dir="1" data-seat="${i}" aria-label="Next piece"${lock}>→</button>
+        <button type="button" class="arrow" data-dir="1" data-seat="${i}" aria-label="Next piece">→</button>
       </div>
       <p class="piece-name">${PAWNS.find(p => p.id === s.pawn).name}</p>
       <div class="turntable dice-pick">
-        <button type="button" class="arrow" data-dice="-1" data-seat="${i}" aria-label="Previous dice"${lock}>←</button>
+        <button type="button" class="arrow" data-dice="-1" data-seat="${i}" aria-label="Previous dice">←</button>
         <canvas class="pv" data-dpv="${i}" title="Click to test roll"></canvas>
-        <button type="button" class="arrow" data-dice="1" data-seat="${i}" aria-label="Next dice"${lock}>→</button>
+        <button type="button" class="arrow" data-dice="1" data-seat="${i}" aria-label="Next dice">→</button>
       </div>
       <p class="dice-name">${SKINS.find(k => k.id === s.dice).name} dice</p>
-      <input type="text" maxlength="16" value="${esc(caret && caret.i === String(i) ? caret.value : s.name)}" data-name="${i}" aria-label="Player ${i + 1} name" placeholder="Name"${lock ? ' readonly' : ''}>
-      <div class="swatches">${COLORS.map(c => `<button type="button" class="swatch${c === s.color ? ' on' : ''}" style="background:${c}" data-color="${c}" data-seat="${i}"${lock || (c !== s.color && usedColors.includes(c)) ? ' disabled' : ''} aria-label="Colour"></button>`).join('')}</div>
-    </article>`; }).join('');
-  if (caret) { const el = $(`#seatGrid input[data-name="${caret.i}"]`); if (el) { el.focus(); el.setSelectionRange(caret.at, caret.at); } }
-  if (Net.host) Net.lobbyCast();
+      <input type="text" maxlength="16" value="${esc(s.name)}" data-name="${i}" aria-label="Player ${i + 1} name" placeholder="Name">
+      <div class="swatches">${COLORS.map(c => `<button type="button" class="swatch${c === s.color ? ' on' : ''}" style="background:${c}" data-color="${c}" data-seat="${i}"${c !== s.color && usedColors.includes(c) ? ' disabled' : ''} aria-label="Colour"></button>`).join('')}</div>
+    </article>`).join('');
   $$('#seatGrid canvas[data-pv]').forEach(c => setPawnPreview(c, P.seats[+c.dataset.pv].pawn, P.seats[+c.dataset.pv].color));
   $$('#seatGrid canvas[data-dpv]').forEach(c => setDicePreview(c, P.seats[+c.dataset.dpv].dice, P.pips));
 }
 
-let barHtml = '';
-function renderOnlineBar() {
-  let h;
-  if (typeof Peer === 'undefined') h = '';
-  else if (Net.host) h = Net.ready
-    ? `<span>Room code <b class="room-code">${Net.code}</b></span><span class="room-count">${Net.conns.size} joined</span>
-       <button class="btn btn-small" id="copyBtn" type="button">Copy invite link</button><button class="btn btn-small" id="closeRoomBtn" type="button">Close room</button>
-       <small>Friends open the link — or type the code — on their own device. Set a seat to “Online” for each of them.</small>`
-    : `<span>${esc(Net.status)}</span><button class="btn btn-small" id="closeRoomBtn" type="button">Cancel</button>`;
-  else if (Net.guest) h = `<span>${Net.joined ? `In room <b class="room-code">${Net.code}</b> — pick your piece. The host starts the game.` : esc(Net.status)}</span>
-       <button class="btn btn-small" id="closeRoomBtn" type="button">Leave room</button>`;
-  else h = `<button class="btn btn-small btn-go" id="hostBtn" type="button">Host an online game</button><span>or join one</span>
-       <input type="text" id="joinCode" maxlength="5" placeholder="CODE" aria-label="Room code" autocomplete="off"><button class="btn btn-small" id="joinBtn" type="button">Join</button>`;
-  if (h !== barHtml) { barHtml = h; $('#onlineBar').innerHTML = h; }
-}
-
-// One change to the table settings. Guests send theirs to the host, who runs it through here too.
-function applySetup(d) {
-    const s = d.seat !== undefined ? P.seats[+d.seat] : null;
-    if (d.seat !== undefined && !s) return false;
-    if (d.count) { P.count = Math.min(4, Math.max(2, +d.count)); for (let i = P.count; i < 4; i++) Net.kick(i); }
+function initSetup() {
+  $('#setup').addEventListener('click', e => {
+    const dc = e.target.closest('canvas[data-dpv]');
+    if (dc && dc._pv) { Sfx.dice(); return dc._pv.dice.roll([1 + rnd(6), 1 + rnd(6)], 1); }      // click the dice to test roll
+    const b = e.target.closest('button'); if (!b) return;
+    const d = b.dataset, s = d.seat !== undefined ? P.seats[+d.seat] : null;
+    if (d.count) P.count = +d.count;
     else if (d.cash) P.cash = +d.cash;
-    else if (d.pips) P.pips = d.pips === 'nums' ? 'nums' : 'dots';
-    else if (d.bot !== undefined && +d.seat > 0) {
-      if (d.bot === 'net') { if (!Net.host) return false; if (!Net.seats[+d.seat]) Net.seats[+d.seat] = 'open'; }
-      else { Net.kick(+d.seat); s.bot = d.bot === '1'; }
-    }
-    else if (d.color && s) s.color = d.color;
+    else if (d.pips) P.pips = d.pips;
+    else if (d.bot !== undefined) s.bot = d.bot === '1';
+    else if (d.color) s.color = d.color;
     else if (d.dir && s) {                       // cycle to the next piece nobody else holds
       const taken = new Set(seats().filter(o => o !== s).map(o => o.pawn));
       let k = PAWNS.findIndex(p => p.id === s.pawn);
@@ -272,40 +235,15 @@ function applySetup(d) {
       const k = SKINS.findIndex(x => x.id === s.dice);
       s.dice = SKINS[(k + +d.dice + SKINS.length) % SKINS.length].id;
     }
-    else return false;
-    return true;
-}
-
-function initSetup() {
-  $('#setup').addEventListener('click', e => {
-    const dc = e.target.closest('canvas[data-dpv]');
-    if (dc && dc._pv) { Sfx.dice(); return dc._pv.dice.roll([1 + rnd(6), 1 + rnd(6)], 1); }      // click the dice to test roll
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'backBtn') { Net.leave(); return show('landing'); }
-    if (b.id === 'okBtn') return Net.guest ? null : startGame();
-    if (b.id === 'hostBtn') return Net.startHost();
-    if (b.id === 'joinBtn') return Net.join($('#joinCode').value);
-    if (b.id === 'closeRoomBtn') { Net.leave(); return renderSetup(); }
-    if (b.id === 'copyBtn') {
-      const link = Net.link();
-      const done = () => toast('Invite link copied.');
-      if (navigator.clipboard) navigator.clipboard.writeText(link).then(done, () => prompt('Copy this invite link:', link));
-      else prompt('Copy this invite link:', link);
-      return;
-    }
-    const d = Object.assign({}, b.dataset);
-    if (Net.guest) { if (+d.seat === Net.seat && (d.dir || d.dice || d.color)) Net.send({ t: 'setup', d }); return; }
-    if (!applySetup(d)) return;
+    else if (b.id === 'backBtn') return show('landing');
+    else if (b.id === 'okBtn') return startGame();
+    else return;
     saveSetup(); renderSetup();
   });
   $('#setup').addEventListener('input', e => {
     const i = e.target.dataset.name;
-    if (i === undefined) return;
-    if (Net.guest) return Net.send({ t: 'setup', d: { name: i }, value: e.target.value });
-    P.seats[+i].name = e.target.value; saveSetup();
-    if (Net.host) Net.lobbyCast();
+    if (i !== undefined) { P.seats[+i].name = e.target.value; saveSetup(); }
   });
-  $('#setup').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'joinCode') Net.join(e.target.value); });
 }
 
 function initLanding() {
@@ -404,17 +342,10 @@ const ownedBy = pid => G.own.map((o, i) => o.owner === pid ? i : -1).filter(i =>
 const countType = (pid, type) => ownedBy(pid).filter(i => TILES[i].type === type).length;
 const worth = p => p.cash + ownedBy(p.id).reduce((s, i) => s + (G.own[i].mort ? 0 : TILES[i].price / 2) + G.own[i].level * buildCost(i) / 2, 0);
 
-// Is this player controlled from this device? (Online, each device only controls its own seats.)
-const mine = p => !!p && !p.bot && (Net.guest ? p.id === Net.seat : !p.net);
-// Whoever the game is waiting on: the player answering a question, otherwise the player whose turn it is.
-const manager = () => G.prompt ? byId(G.prompt.who) : cur();
-function focus(i) { G.sel = i; G.focusN++; }      // point every screen's deed panel at tile i
-
-function renderLog() { $('#log').innerHTML = G.log.map(l => `<div class="log-item">${l}</div>`).join(''); }
 function log(html) {
   G.log.unshift(html);
   if (G.log.length > 60) G.log.pop();
-  renderLog();
+  $('#log').innerHTML = G.log.map(l => `<div class="log-item">${l}</div>`).join('');
 }
 const tag = p => `<b style="--c:${p.color}" class="nm">${esc(p.name)}</b>`;
 let toastTimer;
@@ -427,42 +358,29 @@ function startGame() {
   fixClashes();
   GEN++;
   G = {
-    gid: Date.now() + '-' + rnd(1e6), pips: P.pips,
-    players: seats().map((s, id) => {
-      // an online seat nobody joined is played by the CPU
-      const net = Net.host && Net.conns.has(Net.seats[id]) ? Net.seats[id] : null, open = Net.host && Net.seats[id] === 'open';
-      return {
-        id, name: s.name.trim() || DEFAULT_NAMES[id], bot: AUTO || (net ? false : open || s.bot), net, color: s.color, pawn: s.pawn, dice: s.dice,
-        thumb: pawnThumb(s.pawn, s.color), cash: P.cash, pos: 0, audit: 0, waivers: 0, out: false
-      };
-    }),
+    players: seats().map((s, id) => ({
+      id, name: s.name.trim() || DEFAULT_NAMES[id], bot: AUTO || s.bot, color: s.color, pawn: s.pawn, dice: s.dice,
+      thumb: pawnThumb(s.pawn, s.color), cash: P.cash, pos: 0, audit: 0, waivers: 0, out: false
+    })),
     own: TILES.map(() => ({ owner: null, level: 0, mort: false })),
-    turn: 0, phase: 'roll', doubles: 0, pot: 0, dice: [1, 1], log: [], sel: 0, focusN: 0,
-    prompt: null, promptNo: 0, rollNo: 0, rolling: false, rolled: null, auction: null, offer: null,
-    busy: false, over: false, winner: null,
+    turn: 0, phase: 'roll', doubles: 0, pot: 0, dice: [1, 1], log: [], sel: 0,
+    prompt: null, busy: false, over: false,
     decks: { fortune: [], headline: [] }
   };
-  enterGame();
+  show('game');
+  Board3D.init($('#stage'));
+  Board3D.onTile = i => { if (G) { G.sel = i; render(); } };
+  Board3D.build(G.players, G.players[0].dice, P.pips);
+  Board3D.resize();
+  $('#cardPop').classList.add('hidden'); $('#tilePop').classList.add('hidden');
   log('The table is set. Everyone starts with <b>' + money(P.cash) + '</b>.');
   startTurn();
 }
 
-// Show the board for the game in G (hosts and guests both come through here).
-function enterGame() {
-  manualModal = null; hiddenKey = null; diceKey = '';
-  show('game');
-  Board3D.init($('#stage'));
-  Board3D.onTile = i => { if (G) { G.sel = i; render(); } };
-  Board3D.build(G.players, G.players[0].dice, G.pips);
-  Board3D.resize();
-  $('#cardPop').classList.add('hidden'); $('#tilePop').classList.add('hidden');
-}
-
 function toLobby() {
-  GEN++; G = null; manualModal = null;
-  paintModal();
-  if (Net.host) { show('setup'); renderSetup(); }      // the room stays open for another game
-  else { Net.leave(); show('landing'); }
+  GEN++; G = null;
+  closeModal();
+  show('landing');
 }
 
 /* ---------------- rendering ---------------- */
@@ -470,7 +388,6 @@ function toLobby() {
 function render() {
   if (!G) return;
   const p = cur();
-  if (diceKey !== p.dice + G.pips) { diceKey = p.dice + G.pips; Board3D.dice.reskin(p.dice, G.pips); }
   Board3D.sync(G);
   $('#pot').textContent = money(G.pot);
 
@@ -479,7 +396,7 @@ function render() {
     <div class="pl${q === p && !G.over ? ' current' : ''}${q.out ? ' out' : ''}" style="--c:${q.color}">
       <img class="pl-av" src="${q.thumb}" alt="">
       <div class="pl-main">
-        <div class="pl-name">${esc(q.name)}${q.bot ? ' <span class="badge">CPU</span>' : Net.mode ? ` <span class="badge">${mine(q) ? 'You' : 'Online'}</span>` : ''}</div>
+        <div class="pl-name">${esc(q.name)}${q.bot ? ' <span class="badge">CPU</span>' : ''}</div>
         <div class="pl-meta">${q.out ? 'Bankrupt' : `${ownedBy(q.id).length} deeds · worth ${money(worth(q))}${q.audit ? ' · in audit' : ''}${q.waivers ? ' · waiver ×' + q.waivers : ''}`}</div>
         <div class="pl-bar"><i style="width:${q.out ? 0 : Math.round(worth(q) / top * 100)}%"></i></div>
         <div class="pl-dots">${ownedBy(q.id).map(i => `<i style="background:${TILES[i].group ? GROUPS[TILES[i].group].color : 'var(--ink)'}"${G.own[i].mort ? ' class="m"' : ''}></i>`).join('')}</div>
@@ -489,28 +406,40 @@ function render() {
 
   const btn = $('#mainBtn');
   btn.textContent = G.over ? 'Game over' : G.phase === 'end' ? 'End turn' : G.doubles && G.phase === 'roll' ? 'Roll again' : 'Roll';
-  btn.disabled = !mine(p) || G.over || G.busy || !!G.prompt || !!G.offer;
-  $('#centerMsg').innerHTML = G.over ? '' : `${tag(p)}${!mine(p) ? ' is playing…' : G.phase === 'end' ? ', wrap up your turn.' : ', your roll.'}`;
+  btn.disabled = p.bot || G.over || G.busy || !!G.prompt;
+  $('#centerMsg').innerHTML = G.over ? '' : `${tag(p)}${p.bot ? ' is playing…' : G.phase === 'end' ? ', wrap up your turn.' : ', your roll.'}`;
 
-  renderLog();
   renderActions();
   renderDeed();
-  paintModal();
-  if (Net.host) Net.sync();
 }
-let diceKey = '';
 
-// Can player `a` build, mortgage or trade right now?
-const canManage = (a = manager()) => !!G && !G.over && !G.offer && !a.bot && a === manager() &&
-  (G.prompt ? G.prompt.type !== 'auction' : !G.busy);
+const canManage = () => G && !G.over && !cur().bot && (!!G.prompt || !G.busy);
 
 function renderActions() {
-  const p = cur(), box = $('#actions'), v = promptView();
-  if (G.over) box.innerHTML = '<p>The game has ended.</p><button class="btn btn-small" data-act="lobby">Back to lobby</button>';
-  else if (v) box.innerHTML = v.side || v.body;
-  else if (!mine(p)) box.innerHTML = `<p>${tag(p)} is making moves…</p>`;
-  else box.innerHTML = `<p>${G.busy ? 'On the move…' : 'Build, trade or mortgage — then end your turn.'}</p>
-      <div class="btn-row"><button class="btn btn-small" data-act="trade"${canManage() ? '' : ' disabled'}>Propose trade</button></div>`;
+  const p = cur(), pr = G.prompt, box = $('#actions');
+  if (G.over) { box.innerHTML = '<p>The game has ended.</p><button class="btn btn-small" data-act="lobby">Back to lobby</button>'; return; }
+  if (pr && pr.type === 'buy') {
+    const t = TILES[pr.i];
+    box.innerHTML = `<p><b>${t.name}</b> is for sale at <b>${money(t.price)}</b>. You have ${money(p.cash)}.</p>
+      <div class="btn-row"><button class="btn btn-go btn-small" data-act="answer" data-v="buy"${p.cash < t.price ? ' disabled' : ''}>Buy it</button>
+      <button class="btn btn-small" data-act="answer" data-v="pass">Pass</button></div>
+      ${p.cash < t.price ? '<p class="hint">Short on cash — mortgage a deed to afford it.</p>' : ''}`;
+  } else if (pr && pr.type === 'debt') {
+    box.innerHTML = `<p class="warn">You owe <b>${money(pr.amount)}</b> to ${pr.to ? tag(pr.to) : 'the bank'} but only hold ${money(p.cash)}.</p>
+      <p class="hint">Click your tiles to sell floors or mortgage deeds, then settle up.</p>
+      <div class="btn-row"><button class="btn btn-go btn-small" data-act="answer" data-v="pay"${p.cash < pr.amount ? ' disabled' : ''}>Pay ${money(pr.amount)}</button>
+      <button class="btn btn-small btn-danger" data-act="answer" data-v="bankrupt">Go bankrupt</button></div>`;
+  } else if (pr && pr.type === 'audit') {
+    box.innerHTML = `<p>You're stuck in the <b>Audit Office</b> — ${p.audit} roll${p.audit > 1 ? 's' : ''} left to throw doubles.</p>
+      <div class="btn-row"><button class="btn btn-small" data-act="answer" data-v="pay"${p.cash < BAIL ? ' disabled' : ''}>Pay ${money(BAIL)}</button>
+      ${p.waivers ? '<button class="btn btn-small" data-act="answer" data-v="waiver">Use waiver</button>' : ''}
+      <button class="btn btn-go btn-small" data-act="answer" data-v="roll">Roll for doubles</button></div>`;
+  } else if (p.bot) {
+    box.innerHTML = `<p>${tag(p)} is making moves…</p>`;
+  } else {
+    box.innerHTML = `<p>${G.phase === 'end' ? 'Build, trade or mortgage — then end your turn.' : 'Roll the dice, or manage your deeds first.'}</p>
+      <div class="btn-row"><button class="btn btn-small" data-act="trade"${G.busy ? ' disabled' : ''}>Propose trade</button></div>`;
+  }
 }
 
 function calcRent(i, dice) {
@@ -539,22 +468,19 @@ function renderDeed() {
   }[t.type]}</p>`;
   if (ownable(t)) {
     h += `<p class="deed-owner">${owner ? `Owned by ${tag(owner)}${o.mort ? ' · mortgaged' : ''}` : `Unowned · ${money(t.price)}`}</p>`;
-    if (owner && mine(owner) && canManage(owner)) h += manageButtons(i);
+    if (owner && owner === cur() && canManage()) {
+      h += '<div class="btn-row">';
+      if (t.type === 'prop') {
+        h += `<button class="btn btn-small" data-act="build"${canBuild(i) ? '' : ' disabled'}>+ Floor (${money(buildCost(i))})</button>`;
+        h += `<button class="btn btn-small" data-act="sell"${canSell(i) ? '' : ' disabled'}>− Floor (+${money(buildCost(i) / 2)})</button>`;
+      }
+      h += o.mort
+        ? `<button class="btn btn-small" data-act="redeem"${owner.cash >= redeemCost(i) ? '' : ' disabled'}>Redeem (${money(redeemCost(i))})</button>`
+        : `<button class="btn btn-small" data-act="mortgage"${canMortgage(i) ? '' : ' disabled'}>Mortgage (+${money(t.price / 2)})</button>`;
+      h += '</div>';
+    }
   }
   box.innerHTML = h + '</div>';
-}
-// Floor and mortgage buttons for tile i, for its owner.
-function manageButtons(i) {
-  const t = TILES[i], o = G.own[i], owner = byId(o.owner);
-  let h = '<div class="btn-row">';
-  if (t.type === 'prop') {
-    h += `<button class="btn btn-small" data-act="build" data-i="${i}"${canBuild(i, owner) ? '' : ' disabled'}>+ Floor (${money(buildCost(i))})</button>`;
-    h += `<button class="btn btn-small" data-act="sell" data-i="${i}"${canSell(i) ? '' : ' disabled'}>− Floor (+${money(buildCost(i) / 2)})</button>`;
-  }
-  h += o.mort
-    ? `<button class="btn btn-small" data-act="redeem" data-i="${i}"${owner.cash >= redeemCost(i) ? '' : ' disabled'}>Redeem (${money(redeemCost(i))})</button>`
-    : `<button class="btn btn-small" data-act="mortgage" data-i="${i}"${canMortgage(i) ? '' : ' disabled'}>Mortgage (+${money(t.price / 2)})</button>`;
-  return h + '</div>';
 }
 
 /* ---------------- deed management ---------------- */
@@ -579,8 +505,7 @@ function gain(p, n) { p.cash += n; log(`${tag(p)} collects <b>${money(n)}</b>.`)
 
 function ask(prompt) {
   return new Promise(res => {
-    // prompt.who is the player who must answer; prompt.n tells one question from the next
-    G.prompt = Object.assign(prompt, { n: ++G.promptNo, resolve: v => { G.prompt = null; res(v); render(); } });
+    G.prompt = Object.assign(prompt, { resolve: v => { G.prompt = null; res(v); render(); } });
     render();
   });
 }
@@ -591,7 +516,7 @@ async function charge(p, amount, to) {
   if (p.out) return false;
   if (p.cash < amount) {
     if (p.bot) botRaise(p, amount);
-    else if (await ask({ type: 'debt', who: p.id, amount, to: to ? to.id : null }) === 'bankrupt') { bankrupt(p, to); return false; }
+    else if (await ask({ type: 'debt', amount, to }) === 'bankrupt') { bankrupt(p, to); return false; }
   }
   if (p.cash < amount) { bankrupt(p, to); return false; }
   p.cash -= amount;
@@ -616,71 +541,41 @@ function bankrupt(p, to) {
 }
 
 function endGame(w) {
-  G.over = true; G.prompt = null; G.auction = null; G.offer = null; G.winner = w.id;
+  G.over = true; G.prompt = null;
   log(`🏆 ${tag(w)} owns the skyline!`);
-  render();
+  openModal(`<div class="win"><img class="win-av" src="${w.thumb}" alt="">
+    <h2>${esc(w.name)} wins!</h2><p>Final worth ${money(worth(w))} with ${ownedBy(w.id).length} deeds.</p>
+    <div class="btn-row"><button class="btn btn-go" data-act="rematch">Rematch</button><button class="btn" data-act="lobby">Back to lobby</button></div></div>`);
 }
 
 /* ---------------- movement ---------------- */
 
 let hops = 0;
 async function step(p, dir) {
-  fx('step', hops++);
+  Sfx.step(hops++);
   p.pos = (p.pos + dir + N) % N;
   if (p.pos === 0 && dir > 0) { p.cash += SALARY; log(`${tag(p)} reaches Payday Plaza: <b>+${money(SALARY)}</b>.`); }
   Board3D.sync(G);
-  if (Net.host) Net.sync();
   await sleep(170);
 }
 async function moveBy(p, n) { hops = 0; for (let k = 0; k < n; k++) await step(p, 1); }
-async function moveTo(p, idx) { while (p.pos !== idx) await step(p, 1); focus(p.pos); render(); }
+async function moveTo(p, idx) { while (p.pos !== idx) await step(p, 1); G.sel = p.pos; render(); }
 async function moveBack(p, n) { for (let k = 0; k < n; k++) await step(p, -1); }
 function toAudit(p) {
-  p.pos = AUDIT_POS; p.audit = 3; focus(AUDIT_POS);
+  p.pos = AUDIT_POS; p.audit = 3; G.sel = AUDIT_POS;
   log(`${tag(p)} is hauled into the <b>Audit Office</b>.`);
   render();
 }
 
-// Things that are shown or heard but are not part of the game state. The host plays them
-// locally and sends them to every guest so all screens see the same thing.
-let popTimer, cardTimer;
-const FX = {
-  dice(vals) {
-    Board3D.roll(vals, 1 * SPEED); Sfx.dice();
-    const cv = $('#modalDiceCv');
-    if (cv._pv) cv._pv.dice.roll(vals, 1 * SPEED);
-  },
-  step(n) { Sfx.step(n); },
-  announce(kicker, title, body, color, ms) {
-    const el = $('#tilePop');
-    el.style.setProperty('--c', color || 'var(--gold)');
-    el.innerHTML = `<small>${kicker}</small><b>${title}</b>${body ? `<p>${body}</p>` : ''}`;
-    el.classList.remove('hidden');
-    el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
-    clearTimeout(popTimer); popTimer = setTimeout(() => el.classList.add('hidden'), ms * SPEED);
-  },
-  card(deck, text, ms) {
-    const el = $('#cardPop');
-    el.className = 'card-pop ' + deck;
-    el.innerHTML = `<small>${deck === 'fortune' ? 'Fortune' : 'Headline'}</small><p>${esc(text)}</p>`;
-    clearTimeout(cardTimer); cardTimer = setTimeout(() => el.classList.add('hidden'), ms * SPEED);
-  },
-  toast(msg) { toast(msg); }
-};
-function fx(name, ...args) {
-  FX[name](...args);
-  if (Net.host) Net.cast({ t: 'fx', name, args });
-}
-// A toast for one player, wherever they are sitting.
-function tell(p, msg) {
-  if (mine(p)) toast(msg);
-  else if (p.net) Net.sendTo(p.net, { t: 'fx', name: 'toast', args: [msg] });
-}
-
-// Short pop-up over the board for tiles that need no decision.
+// Short pop-up over the board: used for "whose turn" and for every tile landed on.
 async function announce(kicker, title, body, color, ms = 1500) {
-  fx('announce', kicker, title, body, color, ms);
+  const el = $('#tilePop');
+  el.style.setProperty('--c', color || 'var(--gold)');
+  el.innerHTML = `<small>${kicker}</small><b>${title}</b>${body ? `<p>${body}</p>` : ''}`;
+  el.classList.remove('hidden');
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   await sleep(ms);
+  el.classList.add('hidden');
 }
 
 function tileMessage(p, i) {
@@ -704,36 +599,31 @@ function tileMessage(p, i) {
 }
 
 async function showCard(deck, text) {
-  fx('card', deck, text, 2100);
+  const el = $('#cardPop');
+  el.className = 'card-pop ' + deck;
+  el.innerHTML = `<small>${deck === 'fortune' ? 'Fortune' : 'Headline'}</small><p>${esc(text)}</p>`;
   await sleep(2100);
+  el.classList.add('hidden');
 }
 
 async function land(p) {
   const i = p.pos, t = TILES[i], o = G.own[i];
-  focus(i); render();
+  G.sel = i; render();
   const msg = tileMessage(p, i);
-  // a person landing on a property gets a pop-up to answer instead of the passing note
-  if (msg && (p.bot || !ownable(t))) await announce(...msg);
+  if (msg) await announce(...msg);
   if (ownable(t)) {
     if (o.owner === null) {
-      const want = p.bot ? botWantsBuy(p, i) : (await ask({ type: 'buy', who: p.id, i })) === 'buy';
+      const want = p.bot ? botWantsBuy(p, i) : (await ask({ type: 'buy', i })) === 'buy';
       if (want && p.cash >= t.price) {
         p.cash -= t.price; o.owner = p.id;
         log(`${tag(p)} buys <b>${t.name}</b> for ${money(t.price)}.`);
-      } else {
-        log(`${tag(p)} sends <b>${t.name}</b> to auction.`);
-        await auction(i, p);
+      } else log(`${tag(p)} passes on <b>${t.name}</b>.`);
+    } else if (o.owner !== p.id) {
+      if (o.mort) log(`${tag(p)} lands on mortgaged <b>${t.name}</b> — no rent.`);
+      else {
+        log(`${tag(p)} lands on <b>${t.name}</b>.`);
+        await charge(p, calcRent(i, G.dice[0] + G.dice[1]), byId(o.owner));
       }
-    } else if (o.owner === p.id) {
-      if (!p.bot) await ask({ type: 'home', who: p.id, i });
-    } else if (o.mort) {
-      log(`${tag(p)} lands on mortgaged <b>${t.name}</b> — no rent.`);
-      if (!p.bot) await ask({ type: 'norent', who: p.id, i });
-    } else {
-      log(`${tag(p)} lands on <b>${t.name}</b>.`);
-      const rent = calcRent(i, G.dice[0] + G.dice[1]);
-      if (!p.bot) await ask({ type: 'rent', who: p.id, i, amount: rent });
-      await charge(p, rent, byId(o.owner));
     }
   } else if (t.type === 'tax') {
     await charge(p, t.amount, null);
@@ -752,147 +642,25 @@ async function land(p) {
   render();
 }
 
-/* ---------------- pop-ups ---------------- */
-
-const tileHead = i => {
-  const t = TILES[i];
-  return `<p class="kicker" style="color:${t.group ? GROUPS[t.group].color : 'var(--muted)'}">${t.group ? GROUPS[t.group].name : t.type === 'transit' ? 'Metro line' : 'Utility'}</p><h2>${t.name}</h2>`;
-};
-const waiting = p => `<p class="hint">Waiting for ${esc(p.name)}…</p>`;
-const tradeSide = (t, c) => [t !== null ? TILES[t].name : '', c ? money(c) : ''].filter(Boolean).join(' + ') || 'nothing';
-
-// The pop-up the game is showing right now, worked out from the game state alone so that every
-// device draws the same one. Only the player it is addressed to gets the buttons.
-//   key  – identifies it, so a closed pop-up stays closed     lock – cannot be closed
-//   dice – show dice with this skin                           side – text for the side panel instead of body
-function promptView() {
-  if (!G) return null;
-  if (G.over) {
-    const w = byId(G.winner);
-    return { key: 'win', lock: true, head: '', body: `<div class="win"><img class="win-av" src="${w.thumb}" alt="">
-      <h2>${esc(w.name)} wins!</h2><p>Final worth ${money(worth(w))} with ${ownedBy(w.id).length} deeds.</p>
-      <div class="btn-row">${Net.guest ? '' : '<button class="btn btn-go" data-act="rematch">Rematch</button>'}<button class="btn" data-act="lobby">${Net.guest ? 'Leave' : 'Back to lobby'}</button></div></div>` };
-  }
-  if (G.offer) {
-    const o = G.offer, from = byId(o.from), to = byId(o.to);
-    return { key: 'p' + o.n, lock: mine(to), head: `<h2>${esc(to.name)}, deal?</h2>`,
-      body: `<p>${tag(from)} offers <b>${tradeSide(o.give, o.giveCash)}</b> in exchange for <b>${tradeSide(o.get, o.getCash)}</b>.</p>` +
-        (mine(to) ? '<div class="btn-row"><button class="btn btn-go" data-act="trade-yes">Accept</button><button class="btn" data-act="trade-no">Decline</button></div>'
-          : waiting(to) + (mine(from) ? '<div class="btn-row"><button class="btn btn-small" data-act="trade-cancel">Withdraw offer</button></div>' : '')) };
-  }
-  const pr = G.prompt, A = G.auction;
-  if (A) {
-    const b = byId(A.bidder), t = TILES[A.i], me = !!pr && pr.type === 'auction' && mine(b);
-    const bidBtn = n => `<button class="btn btn-go btn-small" data-act="answer" data-v="${n}"${b.cash < A.high + n ? ' disabled' : ''}>Bid ${money(A.high + n)}</button>`;
-    return { key: 'p' + A.n, lock: me, head: tileHead(A.i),
-      body: `<p>Auction · list price ${money(t.price)}</p>
-        <p class="auction-high">${A.leader !== null ? `High bid <b>${money(A.high)}</b> by ${tag(byId(A.leader))}` : 'No bids yet'}</p>
-        ${me ? `<p>${tag(b)}, your bid? You have <b>${money(b.cash)}</b>.</p>
-          <div class="btn-row">${bidBtn(10)}${bidBtn(50)}${bidBtn(100)}<button class="btn btn-small btn-danger" data-act="answer" data-v="out">Drop out</button></div>`
-          : `<p>${tag(b)} is thinking…</p>`}` };
-  }
-  if (pr) {
-    const p = byId(pr.who), me = mine(p), key = 'p' + pr.n, t = TILES[pr.i];
-    const ok = label => me ? `<div class="btn-row"><button class="btn btn-go" data-act="answer" data-v="ok">${label}</button></div>` : waiting(p);
-    if (pr.type === 'buy') {
-      const short = p.cash < t.price;
-      return { key, head: tileHead(pr.i), body: `<p>${tag(p)}, this one is unowned. Buy it for <b>${money(t.price)}</b>, or put it up for auction? You have <b>${money(p.cash)}</b>.</p>` +
-        (me ? `${short ? '<p class="hint">Short on cash — close this box, mortgage a deed, then buy from the “Your move” panel.</p>' : ''}
-          <div class="btn-row"><button class="btn btn-go" data-act="answer" data-v="buy"${short ? ' disabled' : ''}>Buy for ${money(t.price)}</button>
-          <button class="btn" data-act="answer" data-v="auction">Auction it</button></div>` : waiting(p)) };
-    }
-    if (pr.type === 'home') return { key, head: tileHead(pr.i), body: `<p>${tag(p)} owns this one — nothing to pay. ${LEVEL_NAMES[G.own[pr.i].level]}${G.own[pr.i].mort ? ', mortgaged' : ''}.</p>
-      ${me ? manageButtons(pr.i) : ''}${ok('Continue')}` };
-    if (pr.type === 'norent') return { key, head: tileHead(pr.i), body: `<p>Owned by ${tag(byId(G.own[pr.i].owner))}, but it is mortgaged — no rent is due.</p>${ok('Continue')}` };
-    if (pr.type === 'rent') return { key, head: tileHead(pr.i), body: `<p>${tag(p)} landed on a lot owned by ${tag(byId(G.own[pr.i].owner))}.</p>
-      <p class="auction-high">Rent due <b>${money(pr.amount)}</b> · you have ${money(p.cash)}</p>${ok('Pay ' + money(pr.amount))}` };
-    if (pr.type === 'debt') return { key, head: '<h2>Payment due</h2>', body: `<p class="warn">${esc(p.name)} owes <b>${money(pr.amount)}</b> to ${pr.to !== null ? tag(byId(pr.to)) : 'the bank'} but only holds ${money(p.cash)}.</p>` +
-      (me ? `<p class="hint">Close this box and click your tiles to sell floors or mortgage deeds, then settle up from the “Your move” panel.</p>
-        <div class="btn-row"><button class="btn btn-go btn-small" data-act="answer" data-v="pay"${p.cash < pr.amount ? ' disabled' : ''}>Pay ${money(pr.amount)}</button>
-        <button class="btn btn-small btn-danger" data-act="answer" data-v="bankrupt">Go bankrupt</button></div>` : waiting(p)) };
-    if (pr.type === 'audit') return { key, head: '<h2>Audit Office</h2>', body: `<p>${tag(p)} is stuck in the <b>Audit Office</b> — ${p.audit} roll${p.audit > 1 ? 's' : ''} left to throw doubles.</p>` +
-      (me ? `<div class="btn-row"><button class="btn btn-small" data-act="answer" data-v="pay"${p.cash < BAIL ? ' disabled' : ''}>Pay ${money(BAIL)}</button>
-        ${p.waivers ? '<button class="btn btn-small" data-act="answer" data-v="waiver">Use waiver</button>' : ''}
-        <button class="btn btn-go btn-small" data-act="answer" data-v="roll">Roll for doubles</button></div>` : waiting(p)) };
-  }
-  if (G.phase === 'roll' && (!G.busy || G.rolling)) {
-    const p = cur(), me = mine(p), r = G.rolled;
-    const label = G.doubles ? 'Doubles — roll again' : p.bot ? 'CPU turn' : me ? 'Your turn' : 'Next up';
-    return { key: 'turn' + G.rollNo, dice: p.dice,
-      head: `<div class="turn-head" style="--c:${p.color}"><img src="${p.thumb}" alt=""><div><small>${label}</small><h2>${esc(p.name)}</h2></div></div>`,
-      body: G.rolling ? `<p class="rolled">${r ? `Rolled <b>${r[0]}</b> + <b>${r[1]}</b> = <b>${r[0] + r[1]}</b>${r[0] === r[1] ? ' — doubles!' : ''}` : 'Rolling…'}</p>`
-        : (p.audit ? `<p>Stuck in the Audit Office — ${p.audit} roll${p.audit > 1 ? 's' : ''} left to throw doubles.</p>` : '') +
-          (me ? `<div class="btn-row"><button class="btn btn-go" data-act="main">Roll the dice</button><button class="btn" data-act="trade">Propose trade</button></div>
-            <p class="hint">Close this box to build or mortgage first.</p>` : `<p class="hint">${p.bot ? 'Rolling…' : `Waiting for ${esc(p.name)} to roll…`}</p>`),
-      side: G.rolling ? '<p>Rolling…</p>' : me ? `<p>Roll the dice, or manage your deeds first.</p>
-        <div class="btn-row"><button class="btn btn-small" data-act="trade">Propose trade</button></div>` : `<p>${tag(p)} is making moves…</p>` };
-  }
-  return null;
-}
-
-function botMaxBid(p, i) {
-  const t = TILES[i];
-  const completes = t.group && groupTiles(t.group).every(j => j === i || G.own[j].owner === p.id);
-  return completes ? p.cash : Math.min(p.cash - 50, Math.round(t.price * (0.7 + Math.random() * 0.4)));
-}
-
-// Everyone still in the game bids in turn, starting with whoever landed here.
-async function auction(i, starter) {
-  const g = G, t = TILES[i];
-  const from = g.players.indexOf(starter);
-  const active = g.players.map((_, k) => g.players[(from + k) % g.players.length]).filter(q => !q.out && q.cash >= 10);
-  const limit = new Map();
-  const step = Math.max(10, Math.round(t.price / 100) * 10);
-  const A = g.auction = { n: ++g.promptNo, i, bidder: starter.id, high: 0, leader: null };
-  let k = 0;
-
-  while (active.length && !(active.length === 1 && active[0].id === A.leader)) {
-    if (G !== g || g.over) return;
-    const b = active[k % active.length];
-    const watched = active.some(q => !q.bot);
-    let bid = 0;
-    A.bidder = b.id;
-    if (b.bot) {
-      if (watched) { render(); await sleep(650); }
-      if (!limit.has(b)) limit.set(b, botMaxBid(b, i));
-      bid = Math.min(limit.get(b), A.high + step);
-      if (bid < A.high + 10) bid = 0;
-    } else if (b.cash >= A.high + 10) {
-      const n = +(await ask({ type: 'auction', who: b.id, i }));
-      if ([10, 50, 100].includes(n) && b.cash >= A.high + n) bid = A.high + n;
-    }
-    if (G !== g || g.over) return;
-    if (bid) { A.high = bid; A.leader = b.id; k++; }
-    else active.splice(k % active.length, 1);
-  }
-  const leader = A.leader === null ? null : byId(A.leader), high = A.high;
-  g.auction = null;
-  if (leader) {
-    leader.cash -= high; g.own[i].owner = leader.id;
-    log(`🔨 ${tag(leader)} wins the auction for <b>${t.name}</b> at ${money(high)}.`);
-    fx('toast', `${leader.name} wins ${t.name} for ${money(high)}`);
-  } else log(`No one bids on <b>${t.name}</b> — it stays unowned.`);
-  render();
-}
-
 /* ---------------- turn engine ---------------- */
 
 async function startTurn() {
   const p = cur();
-  G.phase = 'roll'; G.doubles = 0; G.busy = false; G.rollNo++;      // a new rollNo pops the "your turn" box up
+  G.phase = 'roll'; G.doubles = 0; G.busy = true;
+  Board3D.dice.reskin(p.dice, P.pips);
   render();
-  if (p.bot) { await sleep(1100); doRoll(); }
+  await announce(p.bot ? 'CPU turn' : 'Your turn', `<img src="${p.thumb}" alt="">${esc(p.name)}`, p.audit ? 'Stuck in the Audit Office.' : p.bot ? '' : 'Roll the dice!', p.color, 1300);
+  G.busy = false;
+  render();
+  if (p.bot) { await sleep(300); doRoll(); }
 }
 
 async function rollDice() {
   const a = 1 + rnd(6), b = 1 + rnd(6);
   G.dice = [a, b];
-  G.rolling = true; G.rolled = null; render();
-  fx('dice', [a, b]);
+  Board3D.roll([a, b], 1 * SPEED);
+  Sfx.dice();
   await sleep(1100);
-  G.rolled = [a, b]; render();
-  await sleep(800);
-  G.rolling = false; render();
   return [a, b];
 }
 
@@ -904,8 +672,8 @@ async function doRoll() {
   if (p.audit > 0) {
     const choice = p.bot
       ? (p.waivers ? 'waiver' : p.cash > 500 && G.own.filter((o, i) => ownable(TILES[i]) && o.owner === null).length > 8 ? 'pay' : 'roll')
-      : await ask({ type: 'audit', who: p.id });
-    if (choice === 'waiver' && p.waivers > 0) { p.waivers--; p.audit = 0; log(`${tag(p)} plays an audit waiver and walks free.`); }
+      : await ask({ type: 'audit' });
+    if (choice === 'waiver') { p.waivers--; p.audit = 0; log(`${tag(p)} plays an audit waiver and walks free.`); }
     else if (choice === 'pay') { if (await charge(p, BAIL, null)) p.audit = 0; }
     if (p.out) return finishRoll(false);
   }
@@ -938,10 +706,9 @@ async function finishRoll(again) {
   G.busy = false;
   if (p.out) return nextTurn();
   G.phase = again ? 'roll' : 'end';
-  if (again) G.rollNo++;
   render();
   if (p.bot) {
-    await sleep(again ? 1100 : 600);
+    await sleep(600);
     if (again) return doRoll();
     botManage(p); render();
     await sleep(500);
@@ -1016,8 +783,7 @@ function tileValue(i, pid, otherPid) {
 }
 
 function openTrade() {
-  const me = manager(), others = alive().filter(p => p !== me);
-  if (!mine(me) || !canManage(me)) return;
+  const me = cur(), others = alive().filter(p => p !== me);
   const opts = (pid) => '<option value="">Nothing</option>' + tradable(pid).map(i => `<option value="${i}">${TILES[i].name}${G.own[i].mort ? ' (mortgaged)' : ''}</option>`).join('');
   openModal(`<h2>Propose a trade</h2>
     <label>Trade with</label><select id="trWho">${others.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
@@ -1033,336 +799,80 @@ function openTrade() {
 }
 
 function readTrade() {
-  if (!$('#trWho')) return null;
-  const val = id => $(id).value === '' ? null : +$(id).value;
-  return { them: +$('#trWho').value, give: val('#trGive'), get: val('#trGet'), giveCash: +$('#trGiveCash').value, getCash: +$('#trGetCash').value };
+  const me = cur(), them = byId(+$('#trWho').value);
+  const num = id => Math.max(0, Math.floor(+$(id).value || 0));
+  const d = { me, them, give: $('#trGive').value === '' ? null : +$('#trGive').value, get: $('#trGet').value === '' ? null : +$('#trGet').value, giveCash: num('#trGiveCash'), getCash: num('#trGetCash') };
+  if (d.give === null && d.get === null && !d.giveCash && !d.getCash) return toast('Offer something first.'), null;
+  if (d.giveCash > me.cash) return toast("You don't have that much cash."), null;
+  if (d.getCash > them.cash) return toast(`${them.name} doesn't have that much cash.`), null;
+  return d;
 }
-// Player `a` proposes the deal `d`. `conn` is set when the offer came from another device.
-function offerTrade(a, d, conn) {
-  const reply = (ok, msg) => conn ? Net.sendTo(conn.peer, { t: 'trade', ok, msg }) : onTradeReply(ok, msg);
-  const cash = x => Math.max(0, Math.floor(+x || 0)), deed = x => x === null || x === undefined ? null : +x;
-  d = d || {};
-  const them = G.players[+d.them];
-  if (!them || them === a || them.out) return reply(false, 'Pick someone to trade with.');
-  const o = { n: ++G.promptNo, from: a.id, to: them.id, give: deed(d.give), get: deed(d.get), giveCash: cash(d.giveCash), getCash: cash(d.getCash) };
-  if (o.give === null && o.get === null && !o.giveCash && !o.getCash) return reply(false, 'Offer something first.');
-  if ((o.give !== null && !tradable(a.id).includes(o.give)) || (o.get !== null && !tradable(them.id).includes(o.get))) return reply(false, 'That deed cannot be traded right now.');
-  if (o.giveCash > a.cash) return reply(false, "You don't have that much cash.");
-  if (o.getCash > them.cash) return reply(false, `${them.name} doesn't have that much cash.`);
-  if (them.bot) {
-    const gets = (o.give !== null ? tileValue(o.give, them.id, a.id) : 0) + o.giveCash;
-    const gives = (o.get !== null ? tileValue(o.get, them.id, a.id) : 0) + o.getCash;
-    if (gets < gives * 1.1) return reply(false, `${them.name} says: “Not good enough. Sweeten the deal.”`);
-    reply(true, `${them.name} accepts!`);
-    return doTrade(o);
-  }
-  reply(true, '');
-  G.offer = o; render();                    // the other player now gets a pop-up to accept or decline
-}
-function onTradeReply(ok, msg) {
-  const box = $('#trResult');
-  if (ok) { if (box) { manualModal = null; paintModal(); } if (msg) toast(msg); }
-  else if (box) box.innerHTML = `<p class="warn">${esc(msg)}</p>`;
-  else toast(msg);
-}
-function doTrade(o) {
-  const me = byId(o.from), them = byId(o.to);
-  if (o.give !== null) G.own[o.give].owner = them.id;
-  if (o.get !== null) G.own[o.get].owner = me.id;
-  me.cash += o.getCash - o.giveCash; them.cash += o.giveCash - o.getCash;
+function doTrade(d) {
+  if (d.give !== null) G.own[d.give].owner = d.them.id;
+  if (d.get !== null) G.own[d.get].owner = d.me.id;
+  d.me.cash += d.getCash - d.giveCash; d.them.cash += d.giveCash - d.getCash;
   const side = (t, c) => [t !== null ? `<b>${TILES[t].name}</b>` : '', c ? money(c) : ''].filter(Boolean).join(' + ') || 'nothing';
-  log(`🤝 ${tag(me)} trades ${side(o.give, o.giveCash)} to ${tag(them)} for ${side(o.get, o.getCash)}.`);
-  G.offer = null; render();
+  log(`🤝 ${tag(d.me)} trades ${side(d.give, d.giveCash)} to ${tag(d.them)} for ${side(d.get, d.getCash)}.`);
+  closeModal(); render();
 }
-
-/* ---------------- modal ---------------- */
-
-// The modal shows either something this device opened itself (rules, trade form, leave?) or the
-// game's current pop-up from promptView().
-let manualModal = null, hiddenKey = null, shownHtml = null;
-function paintModal() {
-  let v = manualModal !== null ? { head: '', body: manualModal } : promptView();
-  if (v && v.key && v.key === hiddenKey && !v.lock) v = null;
-  const m = $('#modal');
-  m.classList.toggle('hidden', !v);
-  if (!v) { shownHtml = null; return; }
-  m.classList.toggle('locked', !!v.lock);
-  const html = v.head + '\u0000' + v.body;
-  if (html !== shownHtml) { $('#modalHead').innerHTML = v.head; $('#modalBody').innerHTML = v.body; shownHtml = html; }
-  $('#modalDice').classList.toggle('hidden', !v.dice);
-  if (v.dice) setDicePreview($('#modalDiceCv'), v.dice, G.pips);
-}
-function openModal(html) { manualModal = html; shownHtml = null; paintModal(); }
-function closeModal() {
-  if (manualModal !== null) manualModal = null;
-  else { const v = promptView(); if (v && v.key && !v.lock) hiddenKey = v.key; }
-  paintModal();
-}
-
-/* ---------------- playing online ---------------- */
-
-// One device hosts and runs the whole game. Guests connect to it browser-to-browser (WebRTC, via
-// PeerJS and its free public matchmaking server), draw the state the host sends and send back
-// their clicks. Add ?peer=host:port to the address to use your own PeerServer.
-const ROOM_PREFIX = 'property-tycoon-room-';
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const Net = {
-  mode: null, peer: null, code: '', ready: false, joined: false, status: '', backup: '{}',
-  conns: new Map(),                 // host: peer id -> connection
-  seats: [null, null, null, null],  // per seat: null (local), 'open' (waiting) or the guest's peer id
-  hostConn: null, seat: 0, seen: 0, fail: null,   // guest: connection to the host, and which seat is ours
-  last: '',
-  get host() { return this.mode === 'host'; },
-  get guest() { return this.mode === 'guest'; },
-  link() { return location.href.split(/[?#]/)[0] + '?room=' + this.code; },
-  opts() {
-    const o = QS.get('peer'); if (!o) return {};
-    const [host, port] = o.split(':');
-    return { host, port: +port || 9000, path: '/', secure: location.protocol === 'https:' };
-  },
-  errorText(e) {
-    return { 'peer-unavailable': 'No open room has that code.', 'browser-incompatible': 'This browser cannot play online.' }[e && e.type]
-      || 'Could not reach the online service. Check your connection and try again.';
-  },
-
-  /* ----- hosting ----- */
-  startHost() {
-    this.leave();
-    this.mode = 'host'; this.status = 'Opening a room…';
-    this.code = Array.from({ length: 5 }, () => CODE_CHARS[rnd(CODE_CHARS.length)]).join('');
-    const peer = this.peer = new Peer(ROOM_PREFIX + this.code, this.opts());
-    peer.on('open', () => { this.ready = true; renderSetup(); });
-    peer.on('connection', c => {
-      c.on('data', m => { if (this.peer === peer) this.fromGuest(c, m || {}); });
-      c.on('close', () => { if (this.peer === peer) this.drop(c); });
-      c.on('error', () => { if (this.peer === peer) this.drop(c); });
-    });
-    peer.on('disconnected', () => { if (this.peer === peer && !peer.destroyed) peer.reconnect(); });
-    peer.on('error', e => {
-      if (this.peer !== peer) return;
-      if (e.type === 'unavailable-id' && !this.ready) return this.startHost();      // code already in use: pick another
-      if (!this.ready) { this.leave(); renderSetup(); toast(this.errorText(e)); }
-    });
-    if (!this.seats.slice(1, P.count).includes('open')) this.seats[1] = 'open';
-    renderSetup();
-  },
-  fromGuest(c, m) {
-    c.seen = Date.now();
-    if (m.t === 'bye') return this.drop(c);
-    if (m.t === 'hello') {
-      if (this.conns.has(c.peer)) return;
-      const refuse = msg => { this.say(c, { t: 'bye', msg }); setTimeout(() => c.close(), 500); };
-      if (G && !$('#game').classList.contains('hidden')) {        // mid-game: only a seat someone dropped out of
-        const p = G.over ? null : G.players.find(q => q.left);
-        if (!p) return refuse('That game has already started.');
-        p.left = false; p.bot = false; p.net = c.peer;
-        this.conns.set(c.peer, c); this.seats[p.id] = c.peer; this.last = '';
-        log(`${tag(p)} is back at the table.`);
-        return render();
-      }
-      let i = this.seats.findIndex((x, k) => k > 0 && k < P.count && x === 'open');
-      if (i < 0) i = P.seats.findIndex((s, k) => k > 0 && k < P.count && s.bot && !this.seats[k]);
-      if (i < 0 && P.count < 4) i = P.count++;
-      if (i < 0) return refuse('That table is full.');
-      this.conns.set(c.peer, c); this.seats[i] = c.peer;
-      const s = P.seats[i]; s.bot = false;
-      const name = typeof m.name === 'string' ? m.name.trim().slice(0, 16) : '';
-      if (name && !seats().some(o => o !== s && o.name.trim() === name)) s.name = name;      // no two players with one name
-      if (PAWNS.some(p => p.id === m.pawn)) s.pawn = m.pawn;
-      if (COLORS.includes(m.color)) s.color = m.color;
-      if (SKINS.some(k => k.id === m.dice)) s.dice = m.dice;
-      toast(`${s.name} joined.`);
-      return renderSetup();
-    }
-    const i = this.seats.indexOf(c.peer);
-    if (i < 0) return;
-    if (m.t === 'setup' && $('#game').classList.contains('hidden')) {
-      const d = m.d || {};
-      if (d.name !== undefined) P.seats[i].name = String(m.value || '').slice(0, 16);
-      else if (!(d.dir || d.dice || d.color) || !applySetup({ seat: String(i), dir: d.dir, dice: d.dice, color: COLORS.includes(d.color) ? d.color : undefined })) return;
-      renderSetup();
-    } else if (m.t === 'act' && G) {
-      const a = actorFor(m.act);
-      if (a && a.net === c.peer) doAct(a, m.act, m.v, m.sel, m.d, c);
-    }
-  },
-  drop(c) {
-    if (this.conns.get(c.peer) !== c) return;
-    this.conns.delete(c.peer);
-    const i = this.seats.indexOf(c.peer);
-    const p = G && G.players.find(q => q.net === c.peer);
-    if (p && !$('#game').classList.contains('hidden')) { if (i >= 0) this.seats[i] = 'open'; return takeOver(p); }
-    if (i >= 0) { this.seats[i] = 'open'; renderSetup(); }
-  },
-  kick(i) {
-    const id = this.seats[i], c = this.conns.get(id);
-    this.seats[i] = null;
-    if (!c) return;
-    this.conns.delete(id);
-    this.say(c, { t: 'bye', msg: 'The host gave your seat to someone else.' });
-    setTimeout(() => c.close(), 500);
-  },
-  say(c, m) { try { if (c && c.open) c.send(m); } catch (e) { /* connection is going away */ } },
-  sendTo(id, m) { this.say(this.conns.get(id), m); },
-  cast(m) { this.conns.forEach(c => this.say(c, m)); },
-  lobbyCast() {
-    const net = this.seats.map(x => x && x !== 'open' ? 'taken' : x);
-    this.conns.forEach((c, id) => this.say(c, { t: 'lobby', you: this.seats.indexOf(id), net, P: { count: P.count, cash: P.cash, pips: P.pips, seats: P.seats } }));
-  },
-  // send the game to every guest whenever it has changed
-  sync() {
-    if (!G || !this.conns.size) return;
-    const s = JSON.stringify(G, (k, v) => k === 'thumb' || k === 'decks' ? undefined : k === 'net' ? !!v : v);
-    if (s === this.last) return;
-    this.last = s;
-    this.conns.forEach((c, id) => { const p = G.players.find(q => q.net === id); this.say(c, { t: 'state', you: p ? p.id : -1, G: s }); });
-  },
-
-  /* ----- joining ----- */
-  join(code) {
-    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code.length !== 5) return toast('Type the 5-character room code.');
-    this.leave();
-    this.mode = 'guest'; this.code = code; this.status = 'Connecting to room ' + code + '…';
-    this.backup = JSON.stringify({ count: P.count, cash: P.cash, pips: P.pips, seats: P.seats });
-    const mySeat = P.seats[0];
-    const peer = this.peer = new Peer(this.opts());
-    const fail = this.fail = msg => { if (this.peer !== peer) return; this.leave(); G = null; GEN++; show('setup'); renderSetup(); paintModal(); openModal(`<h2>Not connected</h2><p>${esc(msg)}</p>`); };
-    peer.on('open', () => {
-      const c = this.hostConn = peer.connect(ROOM_PREFIX + code, { reliable: true });
-      c.on('open', () => this.say(c, { t: 'hello', name: mySeat.name, pawn: mySeat.pawn, color: mySeat.color, dice: mySeat.dice }));
-      c.on('data', m => { if (this.peer === peer) { this.seen = Date.now(); this.fromHost(m || {}, fail); } });
-      c.on('close', () => fail('The connection to the host was lost.'));
-    });
-    peer.on('error', e => fail(this.errorText(e)));
-    setTimeout(() => { if (this.peer === peer && !this.joined) fail('The room did not answer. Check the code and try again.'); }, 20000);
-    renderSetup();
-  },
-  fromHost(m, fail) {
-    if (m.t === 'bye') return fail(m.msg || 'The host closed the room.');
-    if (m.t === 'lobby') {
-      this.joined = true; this.seat = m.you; this.seats = m.net;
-      Object.assign(P, m.P);
-      if (G) { G = null; GEN++; manualModal = null; paintModal(); }
-      if ($('#setup').classList.contains('hidden')) show('setup');
-      renderSetup();
-    } else if (m.t === 'state') {
-      const g = JSON.parse(m.G);
-      g.players.forEach(p => { p.thumb = pawnThumb(p.pawn, p.color); });
-      const fresh = !G || G.gid !== g.gid;
-      if (!fresh && g.focusN === G.focusN) g.sel = G.sel;      // keep the tile this player is looking at
-      this.joined = true; this.seat = m.you; G = g;
-      if (fresh) enterGame();
-      render();
-    } else if (m.t === 'fx' && G && FX[m.name]) FX[m.name](...m.args);
-    else if (m.t === 'trade') onTradeReply(m.ok, m.msg);
-  },
-  send(m) { this.say(this.hostConn, m); },
-
-  leave() {
-    if (this.host) this.cast({ t: 'bye', msg: 'The host closed the room.' });
-    if (this.guest) { this.send({ t: 'bye' }); Object.assign(P, JSON.parse(this.backup)); }
-    const peer = this.peer;
-    this.mode = null; this.peer = null; this.hostConn = null; this.ready = false; this.joined = false; this.status = ''; this.last = '';
-    this.conns = new Map(); this.seats = [null, null, null, null]; this.seat = 0;
-    if (peer) setTimeout(() => peer.destroy(), 300);      // give the goodbye a moment to leave
+let pendingTrade = null;
+function sendTrade() {
+  const d = readTrade(); if (!d) return;
+  if (d.them.bot) {
+    const gets = (d.give !== null ? tileValue(d.give, d.them.id, d.me.id) : 0) + d.giveCash;
+    const gives = (d.get !== null ? tileValue(d.get, d.them.id, d.me.id) : 0) + d.getCash;
+    if (gets >= gives * 1.1) { toast(`${d.them.name} accepts!`); doTrade(d); }
+    else $('#trResult').innerHTML = `<p class="warn">${esc(d.them.name)} says: “Not good enough. Sweeten the deal.”</p>`;
+  } else {
+    pendingTrade = d;
+    const side = (t, c) => [t !== null ? TILES[t].name : '', c ? money(c) : ''].filter(Boolean).join(' + ') || 'nothing';
+    $('#modalBody').innerHTML = `<h2>${esc(d.them.name)}, deal?</h2>
+      <p>${esc(d.me.name)} offers <b>${side(d.give, d.giveCash)}</b> in exchange for <b>${side(d.get, d.getCash)}</b>.</p>
+      <div class="btn-row"><button class="btn btn-go" data-act="trade-yes">Accept</button><button class="btn" data-act="trade-no">Decline</button></div>`;
   }
-};
-window.addEventListener('pagehide', () => Net.leave());
-// Heartbeat: a device that goes silent for 25 seconds is treated as gone.
-setInterval(() => {
-  const now = Date.now();
-  if (Net.host) {
-    Net.cast({ t: 'ping' });
-    [...Net.conns.values()].forEach(c => { if (now - (c.seen || now) > 25000) { Net.drop(c); try { c.close(); } catch (e) { /* already closed */ } } });
-  } else if (Net.guest && Net.joined) {
-    Net.send({ t: 'ping' });
-    if (now - Net.seen > 25000) Net.fail('The connection to the host was lost.');
-  }
-}, 4000);
-
-// A guest dropped out mid-game: the CPU plays their seat (they can rejoin with the same code).
-function takeOver(p) {
-  p.bot = true; p.left = true; p.net = null;
-  log(`${tag(p)} lost connection — the CPU takes over.`);
-  if (G.over) return render();
-  if (G.offer && (G.offer.from === p.id || G.offer.to === p.id)) G.offer = null;
-  const pr = G.prompt;
-  if (pr && pr.who === p.id) {
-    if (pr.type === 'debt') botRaise(p, pr.amount);
-    pr.resolve({ buy: botWantsBuy(p, p.pos) ? 'buy' : 'auction', auction: 'out', audit: 'roll', debt: p.cash >= pr.amount ? 'pay' : 'bankrupt' }[pr.type] || 'ok');
-  } else if (cur() === p && !G.busy && !pr) {
-    if (G.phase === 'roll') doRoll(); else { botManage(p); nextTurn(); }
-  }
-  render();
 }
 
-/* ---------------- global events ---------------- */
+/* ---------------- modal + global events ---------------- */
+
+function openModal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); }
+function closeModal() { $('#modal').classList.add('hidden'); }
 
 const RULES = `<h2>How to play</h2>
 <ul>
 <li><b>Roll</b> and move clockwise. Passing <b>Payday Plaza</b> pays $${SALARY}.</li>
-<li>Land on an unowned lot, Metro line or utility to <b>buy</b> it — or send it to <b>auction</b>, where every player can bid. Land on a rival's and you pay <b>rent</b>.</li>
+<li>Land on an unowned lot, Metro line or utility to <b>buy</b> it. Land on a rival's and you pay <b>rent</b>.</li>
 <li>Own every lot in a colour set to double its rent and start adding <b>floors</b> — four floors, then a <b>Tower</b>. Build evenly across the set.</li>
 <li><b>Fortune</b> and <b>Headline</b> cards shake things up. Taxes feed the <b>Garden fund</b>; land on the Rooftop Garden to scoop it.</li>
 <li>A <b>Summons</b> (or three doubles in a row) sends you to the <b>Audit Office</b>. Throw doubles, pay $${BAIL} or use a waiver to leave.</li>
 <li>Short on cash? Sell floors, <b>mortgage</b> deeds or <b>trade</b> with rivals. If you still can't pay, you're bankrupt.</li>
 <li>Last tycoon standing wins.</li>
-<li><b>Online:</b> on the piece-picking screen, one player hosts a room and shares the invite link or code. Everyone else joins on their own device. Keep the host's page open — it runs the game.</li>
 </ul>`;
-
-// Which player does this action belong to?
-function actorFor(act) {
-  if (!G) return null;
-  if (act === 'answer') return G.prompt ? byId(G.prompt.who) : null;
-  if (act === 'trade-yes' || act === 'trade-no') return G.offer ? byId(G.offer.to) : null;
-  if (act === 'trade-cancel') return G.offer ? byId(G.offer.from) : null;
-  return manager();
-}
-// Carry out an action for player `a`. Runs on the host (or the only device when playing offline).
-function doAct(a, act, v, i, d, conn) {
-  if (!G || G.over) return;
-  if (act === 'answer') return G.prompt.resolve(v);
-  if (act === 'trade-yes') return doTrade(G.offer);
-  if (act === 'trade-no' || act === 'trade-cancel') {
-    if (act === 'trade-no') tell(byId(G.offer.from), 'Offer declined.');
-    G.offer = null; return render();
-  }
-  if (G.offer) return;
-  if (act === 'main') {
-    if (a !== cur() || G.busy || G.prompt) return;
-    return G.phase === 'roll' ? doRoll() : G.phase === 'end' ? nextTurn() : null;
-  }
-  if (!canManage(a)) return;
-  if (act === 'trade-offer') return offerTrade(a, d, conn);
-  i = Math.floor(+i);
-  if (!(i >= 0 && i < N) || G.own[i].owner !== a.id) return;
-  if (act === 'build' && canBuild(i, a)) build(i, a);
-  else if (act === 'sell' && canSell(i)) sellFloor(i, a);
-  else if (act === 'mortgage' && canMortgage(i)) mortgage(i, a);
-  else if (act === 'redeem' && G.own[i].mort && a.cash >= redeemCost(i)) redeem(i, a);
-  render();
-}
-// A click on this device: guests pass it to the host, everyone else acts on it directly.
-function submit(act, v, i, d) {
-  if (!G) return;
-  if (Net.guest) return Net.send({ t: 'act', act, v, sel: i, d });
-  const a = actorFor(act);
-  if (mine(a)) doAct(a, act, v, i, d);
-}
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
-  const act = b.dataset.act;
+  const act = b.dataset.act, p = G && cur(), i = G && G.sel;
   if (act === 'lobby') return toLobby();
-  if (act === 'rematch') return Net.guest ? null : startGame();
+  if (act === 'rematch') { closeModal(); return startGame(); }
   if (!G) return;
+  if (act === 'answer' && G.prompt) return G.prompt.resolve(b.dataset.v);
+  if (act === 'trade-yes' && pendingTrade) { doTrade(pendingTrade); pendingTrade = null; return; }
+  if (act === 'trade-no') { pendingTrade = null; closeModal(); return toast('Offer declined.'); }
+  if (!canManage()) return;
   if (act === 'trade') return openTrade();
-  if (act === 'trade-send') { const d = readTrade(); return d ? submit('trade-offer', null, null, d) : null; }
-  submit(act, b.dataset.v, b.dataset.i !== undefined ? +b.dataset.i : G.sel);
+  if (act === 'trade-send') return sendTrade();
+  if (G.own[i].owner !== p.id) return;
+  if (act === 'build' && canBuild(i)) build(i, p);
+  else if (act === 'sell' && canSell(i)) sellFloor(i, p);
+  else if (act === 'mortgage' && canMortgage(i)) mortgage(i, p);
+  else if (act === 'redeem' && G.own[i].mort && p.cash >= redeemCost(i)) redeem(i, p);
+  render();
 });
 
-$('#mainBtn').addEventListener('click', () => submit('main'));
+$('#mainBtn').addEventListener('click', () => {
+  if (!G || G.over || G.busy || G.prompt || cur().bot) return;
+  if (G.phase === 'roll') doRoll();
+  else if (G.phase === 'end') nextTurn();
+});
 $('#rulesBtn').addEventListener('click', () => openModal(RULES));
 const soundLabel = () => { $('#soundBtn').textContent = P.sound ? 'Sound on' : 'Sound off'; };
 $('#soundBtn').addEventListener('click', () => { P.sound = !P.sound; saveSetup(); soundLabel(); if (P.sound) Sfx.step(4); });
@@ -1374,7 +884,7 @@ $('#modalClose').addEventListener('click', closeModal);
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 $('#themeBtn').addEventListener('click', () => { P.theme = P.theme === 'day' ? 'night' : 'day'; saveSetup(); document.body.dataset.theme = P.theme; $('#themeBtn').textContent = P.theme === 'day' ? 'Night shift' : 'Day shift'; });
 $('#quitBtn').addEventListener('click', () => {
-  openModal(`<h2>Leave the table?</h2><p>${Net.host ? 'The game ends for everyone and you go back to the room.' : Net.guest ? 'The CPU will play your seat.' : 'The current game will be lost.'}</p><div class="btn-row"><button class="btn btn-danger" data-act="lobby">Leave</button></div>`);
+  openModal('<h2>Leave the table?</h2><p>The current game will be lost.</p><div class="btn-row"><button class="btn btn-danger" data-act="lobby">Leave</button></div>');
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeModal();
@@ -1383,5 +893,3 @@ document.addEventListener('keydown', e => {
 
 initLanding();
 initSetup();
-// an invite link (?room=CODE) goes straight to the table
-if (QS.get('room') && typeof Peer !== 'undefined') { show('setup'); renderSetup(); Net.join(QS.get('room')); }
